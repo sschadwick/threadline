@@ -73,6 +73,48 @@ class ThreadlineTest(unittest.TestCase):
         self.assertEqual(restored["projects"][0]["id"], project_id)
         self.assertEqual(restored["projects"][0]["sessions"], [f"claude:{CLAUDE_ID}"])
 
+    def test_project_labels_survive_restart_without_moving_the_checkpoint(self):
+        self.write_logs()
+        tracker = self.tracker()
+        tracker.snapshot()
+        session_key = f"claude:{CLAUDE_ID}"
+        fields = {"name": "Example", "status": "Prototype", "summary": "Verified input parsing"}
+        project_id = tracker.change("/api/project", {**fields, "sessions": [session_key]})["savedProject"]
+        stored = json.loads(self.state.read_text())
+        project = stored["projects"][0]
+        project.pop("labels", None)
+        project["checkpoint"] = "2026-01-01"
+        self.state.write_text(json.dumps(stored))
+
+        tracker = self.tracker()
+        original = tracker.snapshot()["projects"][0]
+        self.assertEqual(original["labels"], [])
+        tracker.change("/api/project", {**fields, "id": project_id, "labels": [" Release ", "Customer work"]})
+        restored = self.tracker().snapshot()["projects"][0]
+        self.assertEqual(restored["labels"], ["Release", "Customer work"])
+        for key in ("checkpoint", "summary", "sessions", "status", "updated"):
+            self.assertEqual(restored[key], original[key], key)
+        self.assertIn(session_key, restored["sessions"])
+
+        older_edit = tracker.change("/api/project", {**fields, "id": project_id})["projects"][0]
+        self.assertEqual(older_edit["labels"], restored["labels"])
+        tracker.change("/api/project", {**fields, "id": project_id, "labels": ["Customer work"]})
+        self.assertEqual(self.tracker().snapshot()["projects"][0]["labels"], ["Customer work"])
+        tracker.change("/api/project", {**fields, "id": project_id, "labels": []})
+        self.assertEqual(self.tracker().snapshot()["projects"][0]["labels"], [])
+
+    def test_invalid_project_labels_do_not_write_state(self):
+        tracker = self.tracker()
+        fields = {"name": "Example", "status": "Prototype"}
+        project_id = tracker.change("/api/project", {**fields, "labels": ["Release"]})["savedProject"]
+        stored = self.state.read_bytes()
+        for labels in (None, "Release", [12], [" "], ["release, ops"], ["release\nops"],
+                       [" release ", "RELEASE"], ["x" * 41], [str(number) for number in range(13)]):
+            with self.subTest(labels=labels):
+                with self.assertRaisesRegex(ValueError, "[Ll]abel"):
+                    tracker.change("/api/project", {**fields, "id": project_id, "labels": labels})
+                self.assertEqual(self.state.read_bytes(), stored)
+
     def test_continuation_pin_survives_restart_and_clears_when_unlinked(self):
         self.write_logs()
         tracker = self.tracker()

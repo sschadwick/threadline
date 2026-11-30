@@ -56,7 +56,9 @@ export function ProjectEditor({ project, context, statuses, sessions, providers,
     submitLabel={context?.suggestion ? "Track project" : "Save project"} submitDisabled={drafting}
     onClose={onClose} onSubmit={async (values) => {
       if (context?.suggestion && !selected.length) throw new Error("Select at least one session to link.");
+      const labelText = String(values.get("labels") ?? "").trim();
       await onSave({ ...fields, id: project?.id, sessions: selected, workspace: context?.workspace,
+        labels: labelText ? labelText.split(",") : [],
         suggestion: context?.suggestion, revisit_later: revisitLater,
         revisit_on: String(values.get("revisit_on") ?? "") || null });
     }}>
@@ -90,6 +92,7 @@ export function ProjectEditor({ project, context, statuses, sessions, providers,
         {statuses.map((status) => <option key={status}>{status}</option>)}
       </select></label>
     </div>
+    <label>Labels (comma-separated) <input name="labels" defaultValue={project?.labels.join(", ") ?? ""} /></label>
     <div className="form-checks">
       <label><input type="checkbox" checked={revisitLater}
         onChange={(event) => setRevisitLater(event.target.checked)} /> Revisit later</label>

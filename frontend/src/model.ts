@@ -87,6 +87,7 @@ export interface KickoffEval {
 
 export interface Project extends ProjectFields, ProjectReminder {
   id: string;
+  labels: string[];
   archived: boolean;
   continuation_session: string | null;
   checkpoint: string;
@@ -194,6 +195,7 @@ export type ProjectStateChange = { status: string } | { archived: boolean };
 
 export interface ProjectDraft extends ProjectFields, ProjectReminder {
   id?: string;
+  labels?: string[];
   suggestion?: string;
   workspace?: string;
   sessions?: string[];
