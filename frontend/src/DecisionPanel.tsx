@@ -3,17 +3,19 @@ import { api } from "./api";
 import { FormDialog } from "./Dialogs";
 import { KickoffEvals } from "./KickoffEvals";
 import { SessionCitations } from "./SessionCitations";
-import { dateLabel, sourceNames, type ApplyDashboardChange, type Decision, type Project, type Session } from "./model";
+import { dateLabel, sourceNames, type ApplyDashboardChange, type DashboardState, type Decision, type Project, type Session } from "./model";
 
 type Editor = { kind: "decision"; previous?: Decision } | { kind: "eval"; decision: Decision };
 
 interface Props {
   project: Project;
   sessions: Session[];
+  patterns: DashboardState["patterns"];
+  runner: DashboardState["runner"];
   onApply: ApplyDashboardChange;
 }
 
-export function DecisionPanel({ project, sessions, onApply }: Props) {
+export function DecisionPanel({ project, sessions, patterns, runner, onApply }: Props) {
   const [editor, setEditor] = useState<Editor>();
   const superseded = new Set(project.decisions.map((decision) => decision.supersedes));
   const close = () => setEditor(undefined);
@@ -48,7 +50,7 @@ export function DecisionPanel({ project, sessions, onApply }: Props) {
         })}
       </ol> : <p className="muted small">Record choices you want future sessions to carry forward.</p>}
     </section>
-    <KickoffEvals project={project} onApply={onApply} />
+    <KickoffEvals project={project} patterns={patterns} runner={runner} onApply={onApply} />
     {editor?.kind === "decision" && <FormDialog id="decision-dialog" formId="decision-form"
       title={editor.previous ? "Supersede decision" : "Add decision"} submitLabel="Save decision" onClose={close}
       onSubmit={async (values) => {

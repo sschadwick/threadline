@@ -16,6 +16,7 @@ interface Props extends SessionActions {
   sessions: Session[];
   statuses: string[];
   runner: DashboardState["runner"];
+  patterns: DashboardState["patterns"];
   needsAttention: number;
   focus?: string;
   onEdit: (project: Project) => void;
@@ -25,7 +26,7 @@ interface Props extends SessionActions {
   onNotify: (message: string) => void;
 }
 
-export function ProjectDetails({ project, sessions, statuses, runner, needsAttention, focus,
+export function ProjectDetails({ project, sessions, statuses, runner, patterns, needsAttention, focus,
   onEdit, onCopy, onKickoff, onApply, onNotify, onLink, onResume }: Props) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -102,7 +103,7 @@ export function ProjectDetails({ project, sessions, statuses, runner, needsAtten
           onApply={onApply} onResume={onResume} onCopy={onCopy} />
         <ContinueProject project={project} pinned={pinned} onCopy={onCopy} onResume={onResume} onKickoff={onKickoff} />
         <SessionAnalysis project={project} sessions={sessions} providers={runner.providers} onApply={onApply} />
-        <DecisionPanel project={project} sessions={sessions} onApply={onApply} />
+        <DecisionPanel project={project} sessions={sessions} patterns={patterns} runner={runner} onApply={onApply} />
       </div>
       <LinkedSessions sessions={sessions} pinned={pinned} saving={saving} onPin={(key) => void changeProject(
         api.setContinuation(project.id, key), key ? "Continuation session pinned" : "Continuation session unpinned",

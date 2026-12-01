@@ -43,6 +43,8 @@ Threadline reads live Claude Code status from `claude agents --json --all` when 
 
 Choose **Save as eval** on a decision and enter a kickoff task. **Replay kickoff** checks that a brief built from the saved snapshot includes the expected decision and evidence and excludes superseded revisions. The replay runs locally and does not call a model.
 
+With a runner enabled, choose **Run against a pattern** in Evals. Preview the saved brief and pattern revision, then choose **Start eval** to send that brief to the selected provider in a temporary read-only workspace. Compare decision and evidence checks across attempts in **Pattern runs**.
+
 ## Roadmap and progress
 
 Open a project to add ordered milestones with an outcome and success criteria. Activate one milestone at a time. Add work items for independently resumable work, record blockers or dependencies, and link evidence from Claude Code, Codex, and external artifacts. Mark a milestone progress update as completion evidence to make it eligible for sign-off once its work items are done.
