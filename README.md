@@ -75,6 +75,25 @@ From an open roadmap work item, choose **Set up audit handoff**. Select a linked
 
 Enable the auditor runner for the producer workspace and install Git on the runner host. Threadline exports the candidate into a temporary read-only runner workspace, using the files included by `git archive`. Run the audit explicitly and accept a passing result in **Outbox**. Changing the candidate or its review context requires a fresh audit. Work-item usage includes reported input and output tokens across audit attempts, including retries. A producer session started outside Threadline has separate usage.
 
+#### Require a runner check
+
+Use `--runner-checks /path/to/checks.json` to enroll checks on the runner host. Each entry names a check ID, an existing `--runner-workspace`, a trusted local Docker image ID, and the command inside that image. This file enrolls a Python test check.
+
+```json
+[
+  {
+    "id": "python-tests",
+    "workspace": "/path/to/project",
+    "image": "sha256:<64 lowercase hex digits from docker image inspect>",
+    "argv": ["/usr/local/bin/python", "-B", "-m", "unittest", "discover"]
+  }
+]
+```
+
+The runner uses the local Unix socket selected by `DOCKER_HOST` or the active Docker context. Prepare the image with its test dependencies in advance. Each check runs as an unprivileged user against the read-only export at `/candidate`, with writable scratch space at `/tmp` and no network. Threadline captures up to 8 KiB of output and stops the check after 60 seconds.
+
+Choose **Required runner check** when saving the candidate, then select **Run candidate check** on the handoff. You can preview the auditor brief after the check passes for the saved commit and enrolled definition. Threadline keeps the reported check summary and the runner result separate. Restart the service after changing the enrollment file. Changing the candidate or the check definition requires a fresh result. The auditor receives the bounded check output shown on the handoff.
+
 ## History and storage
 
 | Input | Default location | What Threadline reads |

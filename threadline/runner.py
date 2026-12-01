@@ -50,6 +50,7 @@ AUDIT_SCHEMA = object_schema({
 class RunError(RuntimeError):
     usage = None
     output = b""
+    exit_code = None
 
 
 def export_candidate(workspace, commit, destination):
@@ -197,7 +198,8 @@ class Runner:
             options = {"timeout": 90, "subscription_only": True} if draft else {}
             return self.capture([executable, *arguments], workspace, brief, scratch, **options)
 
-    def capture(self, command, workspace, brief, scratch, *, timeout=TIMEOUT_SECONDS, subscription_only=False):
+    def capture(self, command, workspace, brief, scratch, *, timeout=TIMEOUT_SECONDS, subscription_only=False,
+                output_limit=MAX_OUTPUT, stderr=subprocess.DEVNULL):
         if self.stop.is_set():
             raise RunError("Threadline stopped the session.")
         environment = {key: value for key, value in os.environ.items() if key in ENVIRONMENT}
@@ -210,7 +212,7 @@ class Runner:
             prompt.write(brief.encode())
             prompt.seek(0)
             with subprocess.Popen(command, cwd=workspace, env=environment, stdin=prompt,
-                                  stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True) as child:
+                                  stdout=subprocess.PIPE, stderr=stderr, start_new_session=True) as child:
                 try:
                     with selectors.DefaultSelector() as selector:
                         selector.register(child.stdout, selectors.EVENT_READ)
@@ -223,8 +225,9 @@ class Runner:
                                 chunk = os.read(child.stdout.fileno(), 65536)
                                 if not chunk:
                                     break
-                                output.extend(chunk)
-                                if len(output) > MAX_OUTPUT:
+                                remaining = output_limit - len(output)
+                                output.extend(chunk[:remaining])
+                                if len(chunk) > remaining:
                                     raise RunError("Session output exceeded the capture limit.")
                     while child.poll() is None:
                         if self.stop.wait(0.25):
@@ -232,7 +235,9 @@ class Runner:
                         if time.monotonic() >= deadline:
                             raise RunError(f"Session exceeded the {timeout}-second limit.")
                     if child.returncode:
-                        raise RunError(f"The runner exited with code {child.returncode}. Check the CLI on this host.")
+                        error = RunError(f"The runner exited with code {child.returncode}. Check the CLI on this host.")
+                        error.exit_code = child.returncode
+                        raise error
                 except RunError as error:
                     error.output = bytes(output)
                     raise

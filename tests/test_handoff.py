@@ -3,6 +3,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 from uuid import uuid4
 
 from threadline.history import session
@@ -62,8 +63,9 @@ class HandoffTest(unittest.TestCase):
         self.location = {"milestone": self.milestone, "item": self.item}
         self.draft = {"project": self.project, **self.location, "audit": True}
 
-    def restore(self):
-        tracker = Tracker(self.root / "state.json", self.root / "codex", self.root / "claude", runner=self.runner)
+    def restore(self, check_config=None):
+        tracker = Tracker(self.root / "state.json", self.root / "codex", self.root / "claude", runner=self.runner,
+                          check_config=check_config)
         tracker.rows, tracker.scanned = [self.row.copy()], 1
         tracker.refresh = lambda: setattr(tracker, "scanned", 1)
         return tracker
@@ -126,6 +128,95 @@ class HandoffTest(unittest.TestCase):
             self.tracker.review({"run": run, "proposal": "audit", "action": "accept"})
         with self.assertRaisesRegex(ValueError, "Preview the kickoff again"):
             self.tracker.launch({**self.draft, "digest": first["digest"], "request_id": uuid4().hex})
+
+    @patch.dict("os.environ", {"DOCKER_HOST": "unix:///docker-test.sock"})
+    @patch("threadline.candidate_checks.shutil.which", return_value="/usr/bin/docker")
+    def test_required_check_binds_audit_to_the_saved_commit_and_definition(self, _docker):
+        config = self.root / "checks.json"
+        definition = {"id": "exact", "workspace": str(self.workspace),
+                      "image": "sha256:" + "a" * 64, "argv": ["/bin/test"]}
+        config.write_text(json.dumps([definition]))
+        self.tracker = self.restore(config)
+        self.assertEqual(self.tracker.snapshot()["runner"]["checks"],
+                         [{"id": "exact", "workspace": str(self.workspace)}])
+        with self.assertRaisesRegex(ValueError, "enrolled"):
+            self.candidate(required_check="other")
+        self.candidate(required_check="exact")
+        self.assertEqual(self.work_item()["check"]["status"], "missing")
+        self.assertEqual(self.work_item()["audit"]["status"], "check required")
+        with self.assertRaisesRegex(ValueError, "required candidate check"):
+            self.tracker.preview(self.draft)
+
+        def run(**extra):
+            return self.tracker.run_candidate_check({"project": self.project, **self.location,
+                                                    "revision": self.work_item()["revision"], **extra})
+
+        def check_snapshot(enrolled, candidate, _scratch):
+            self.assertEqual(enrolled["id"], "exact")
+            self.assertFalse((candidate / ".git").exists())
+            output = (candidate / "example.py").read_bytes()
+            if b"False" in output:
+                error = RunError("Check failed.")
+                error.exit_code, error.output = 17, output
+                raise error
+            return output
+
+        with self.assertRaisesRegex(ValueError, "saved candidate"):
+            run(argv=["/bin/false"])
+        with patch.object(self.tracker.checker, "run_container", side_effect=check_snapshot):
+            run()
+        self.tracker = self.restore(config)
+        passed = self.work_item()["check"]
+        self.assertEqual(passed["status"], "passed")
+        self.assertEqual(passed["result"]["commit"], self.commit)
+        self.assertEqual(passed["result"]["exit_code"], 0)
+        self.assertEqual(passed["result"]["output"], "candidate = True\n")
+        preview = self.tracker.preview(self.draft)
+        brief = json.loads(preview["brief"].split("\n", 1)[1])
+        self.assertEqual(brief["checks"], "Two checks passed")
+        self.assertEqual(brief["verified_runner_check"]["revision"], passed["result"]["revision"])
+        request = self.launch(preview)
+
+        definition["argv"].append("updated")
+        config.write_text(json.dumps([definition]))
+        self.tracker = self.restore(config)
+        self.assertEqual(self.work_item()["check"]["status"], "stale")
+        with self.assertRaisesRegex(ValueError, "changed after launch"):
+            self.tracker.review({"run": request["request_id"], "proposal": "audit", "action": "accept"})
+        with patch.object(self.tracker.checker, "run_container", side_effect=check_snapshot):
+            run()
+            self.assertNotEqual(self.work_item()["check"]["result"]["revision"], passed["result"]["revision"])
+            head = subprocess.check_output(["git", "-C", str(self.workspace), "rev-parse", "HEAD"], text=True).strip()
+            self.candidate(required_check="exact", commit=head)
+            self.assertEqual(self.work_item()["check"]["status"], "stale")
+            run()
+        failed = self.work_item()["check"]
+        self.assertEqual(failed["status"], "failed")
+        self.assertEqual(failed["result"]["commit"], head)
+        self.assertEqual(failed["result"]["exit_code"], 17)
+        self.assertEqual(failed["result"]["output"], "candidate = False\n")
+        with self.assertRaisesRegex(ValueError, "required candidate check"):
+            self.tracker.preview(self.draft)
+
+    @patch.dict("os.environ", {"DOCKER_HOST": "unix:///docker-test.sock"})
+    @patch("threadline.candidate_checks.shutil.which", return_value="/usr/bin/docker")
+    def test_timed_out_container_creation_cleans_up_without_starting_a_check(self, _docker):
+        config = self.root / "checks.json"
+        config.write_text(json.dumps([{"id": "exact", "workspace": str(self.workspace),
+                                      "image": "sha256:" + "a" * 64, "argv": ["/bin/true"]}]))
+        checker = self.restore(config).checker
+        definition = checker.get(str(self.workspace), "exact")
+        with (patch("threadline.candidate_checks.subprocess.run",
+                    side_effect=[subprocess.TimeoutExpired("docker create", 10), None]) as docker,
+              patch.object(self.runner, "capture") as capture):
+            with self.assertRaisesRegex(RunError, "setting up"):
+                checker.run_container(definition, self.workspace, self.root)
+        capture.assert_not_called()
+        create, remove = (call.args[0] for call in docker.call_args_list)
+        for flag in ("--network=none", "--read-only", "--cap-drop=ALL", "--user=65534:65534", "--pull=never"):
+            self.assertIn(flag, create)
+        self.assertEqual(remove[-4:-1], ["rm", "--force", "--volumes"])
+        self.assertEqual(remove[-1], create[create.index("--name") + 1])
 
     def test_brief_includes_selected_decision_and_stales_when_superseded(self):
         for choice in ("Preserve JSON keys", "Choose the website heading"):

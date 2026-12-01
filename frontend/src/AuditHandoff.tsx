@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { api } from "./api";
-import { errorText, sourceNames, type ApplyDashboardChange, type AuditCandidate, type DashboardState,
+import { errorText, sourceNames, type ApplyDashboardChange, type AuditCandidate, type CandidateCheck, type DashboardState,
   type KickoffPreview, type Project, type RoadmapLocation, type Session, type SessionSource, type WorkItem } from "./model";
 
 interface Props {
@@ -17,6 +17,7 @@ export function AuditHandoff({ project, location, item, sessions, runner, closed
   const [editRevision, setEditRevision] = useState<string>();
   const [preview, setPreview] = useState<KickoffPreview>();
   const [busy, setBusy] = useState(false);
+  const [checking, setChecking] = useState(false);
   const [error, setError] = useState("");
   const candidate = item.audit_candidate;
   const audit = item.audit;
@@ -53,6 +54,7 @@ export function AuditHandoff({ project, location, item, sessions, runner, closed
         <li><strong>Human acceptance</strong> {audit.status === "accepted" ? "Accepted" :
           audit.status === "awaiting acceptance" ? "Ready in Outbox" : "Waiting on passing audit"}</li>
       </ol>
+      {item.check && <CheckEvidence check={item.check} />}
       {audit.attempts > 0 && <p className="small muted">Auditor usage · {audit.usage
         ? `${audit.usage.input_tokens.toLocaleString()} input · ${audit.usage.output_tokens.toLocaleString()} output tokens`
         : "Token totals unavailable"} · {audit.measured_attempts} of {audit.attempts} attempts reported</p>}
@@ -62,6 +64,13 @@ export function AuditHandoff({ project, location, item, sessions, runner, closed
       <button type="button" className="button secondary" disabled={busy} onClick={() => { setPreview(undefined); setEditRevision(item.revision); }}>
         {candidate ? "Edit candidate" : "Set up audit handoff"}
       </button>
+      {item.check && item.check.status !== "unavailable" &&
+        <button type="button" className="button secondary" disabled={busy} onClick={async () => {
+          setPreview(undefined);
+          setChecking(true);
+          await perform(async () => { await onApply(api.runCandidateCheck(project.id, location)); });
+          setChecking(false);
+        }}>{checking ? "Running candidate check..." : "Run candidate check"}</button>}
       {canPreview && canLaunch && <button type="button" className="button secondary" disabled={busy} onClick={() => void perform(async () => {
         setPreview(await api.previewAudit(project.id, location));
       })}>Preview auditor brief</button>}
@@ -82,6 +91,23 @@ export function AuditHandoff({ project, location, item, sessions, runner, closed
     </div>}
     {error && <p className="form-error" role="alert">{error}</p>}
   </section>;
+}
+
+function CheckEvidence({ check }: { check: CandidateCheck }) {
+  const labels = { missing: "Waiting for a run", stale: "Previous result is stale",
+    unavailable: "Check enrollment is unavailable", passed: "Passed", failed: "Failed" };
+  const { result } = check;
+  return <div className="small">
+    <p role="status"><strong>Required runner check</strong> {check.id} - {labels[check.status]}</p>
+    {result && <details className="eval-result">
+      <summary>{check.status === "stale" || check.status === "unavailable" ? "Previous check evidence" : "Check evidence"}</summary>
+      <p>Definition <code className="audit-commit">{result.check} @ {result.revision}</code></p>
+      <p>Candidate <code className="audit-commit">{result.commit}</code></p>
+      <p>{result.exit_code === null ? "No exit code recorded" : "Exit code " + result.exit_code}</p>
+      {result.error && <p>{result.error}</p>}
+      {result.output && <pre>{result.output}</pre>}
+    </details>}
+  </div>;
 }
 
 export function ProjectAgents({ project, sessions }: { project: Project; sessions: Session[] }) {
@@ -114,20 +140,24 @@ function CandidateForm({ candidate, project, sessions, runner, busy, onSave, onC
   const superseded = new Set(project.decisions.map((row) => row.supersedes));
   const active = project.decisions.filter((row) => !superseded.has(row.id));
   const producers = sessions.filter((session) => session.workspace);
+  const [producerKey, setProducerKey] = useState(candidate?.producer ?? "");
+  const producer = producers.find((session) => session.key === producerKey);
+  const checks = runner.checks?.filter((check) => check.workspace === producer?.workspace) ?? [];
+  const requiredCheck = candidate?.workspace === producer?.workspace ? candidate?.required_check : undefined;
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
-    const producer = producers.find((session) => session.key === fields.get("producer"));
     if (!producer) return;
     onSave({ producer: producer.key, workspace: producer.workspace, auditor: fields.get("auditor") as SessionSource,
-      commit: String(fields.get("commit")), checks: String(fields.get("checks")), decisions: fields.getAll("decisions").map(String) });
+      commit: String(fields.get("commit")), checks: String(fields.get("checks")), decisions: fields.getAll("decisions").map(String),
+      required_check: String(fields.get("required_check") ?? "") || null });
   }
   if (!producers.length) return <>
     <p className="small muted">Link a producer session with a workspace before setting up the audit.</p>
     <button type="button" className="button secondary" onClick={onCancel}>Close</button>
   </>;
   return <form className="roadmap-form" onSubmit={save}>
-    <label>Producer session<select name="producer" required defaultValue={candidate?.producer ?? ""}>
+    <label>Producer session<select name="producer" required value={producerKey} onChange={(event) => setProducerKey(event.target.value)}>
       <option value="">Choose a linked session</option>
       {producers.map((session) => <option key={session.key} value={session.key}>
         {sourceNames[session.source]} · {session.title}
@@ -138,6 +168,14 @@ function CandidateForm({ candidate, project, sessions, runner, busy, onSave, onC
     </select></label>
     <label>Full Git commit hash<input name="commit" pattern="[a-fA-F0-9]{40}([a-fA-F0-9]{24})?" required defaultValue={candidate?.commit} /></label>
     <label>Reported check results<textarea name="checks" maxLength={800} required defaultValue={candidate?.checks} /></label>
+    {(checks.length > 0 || requiredCheck) && <label>Required runner check
+      <select key={producer?.workspace} name="required_check" defaultValue={requiredCheck ?? ""}>
+        <option value="">Reported checks only</option>
+        {checks.map((check) => <option key={check.id} value={check.id}>{check.id}</option>)}
+        {requiredCheck && !checks.some((check) => check.id === requiredCheck) &&
+          <option value={requiredCheck}>{requiredCheck} (unavailable)</option>}
+      </select>
+    </label>}
     {active.length > 0 && <fieldset>
       <legend>Relevant decisions (up to five)</legend>
       {active.map((decision) => <label className="roadmap-check" key={decision.id}>
