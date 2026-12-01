@@ -23,6 +23,7 @@ from .discovery import suggest_projects
 from .handoff import PATTERN, audit_brief, audit_context, audit_status, binding, digest, save_candidate
 from .history import load_history, organize
 from .kickoff import eval_summary, new_decision, new_eval, render_kickoff, replay, revisit_state, update_revisit
+from .molt import MOLT_PATTERN, molt_case_views, molt_plan, new_molt_case, new_revision
 from .patterns import PATTERNS, checkpoint_fields, preview_kickoff
 from .project_draft import prepare_draft, validate_draft
 from .roadmap import (PROGRESS_SCHEMA, change_roadmap, continuation, next_action, progress_prompt,
@@ -88,6 +89,8 @@ class Tracker:
                         raise ValueError("Invalid project")
                     if not isinstance(project.get("roadmap", []), list):
                         raise ValueError("Invalid roadmap")
+                    if not isinstance(project.get("molt_cases", []), list):
+                        raise ValueError("Invalid MOLT Sinai cases")
                     date.fromisoformat(project["checkpoint"])
                     if project.pop("in_production", False) is True:
                         project["status"] = "In production"
@@ -181,6 +184,7 @@ class Tracker:
                              if review and not review.get("applied") else None,
                              "evals": [eval_summary(case) for case in project.get("evals", [])],
                              "roadmap": roadmap, "roadmap_attention": attention, "next_action": action,
+                             "molt_cases": molt_case_views(project),
                              "kickoff": kickoff})
         projects.sort(key=lambda p: p["updated"], reverse=True)
         return {"projects": projects, "sessions": rows, "sources": self.sources,
@@ -375,6 +379,48 @@ class Tracker:
         change_roadmap(project.setdefault("roadmap", []), data, {row["key"] for row in linked[project["id"]]})
         return self.save_roadmap(project)
 
+    def change_molt_case(self, data):
+        project = {**self.roadmap_project(data)}
+        cases = {case["id"]: case for case in project.get("molt_cases", [])}
+        linked, _ = organize([row.copy() for row in self.rows], self.projects, self.overrides)
+        linked_keys = {row["key"] for row in linked[project["id"]]}
+        case_id = data.get("case")
+        plan = data.get("plan")
+        if not isinstance(plan, dict):
+            raise ValueError("Enter a triage plan.")
+        if case_id is None:
+            kickoff = data.get("kickoff")
+            if not isinstance(kickoff, dict) or kickoff.get("pattern") != MOLT_PATTERN or kickoff.get("audit"):
+                raise ValueError("Preview a MOLT Sinai kickoff before opening a case.")
+            case_id = kickoff.get("request_id")
+            if not isinstance(case_id, str) or len(case_id) != 32 or any(c not in "0123456789abcdef" for c in case_id):
+                raise ValueError("Preview the kickoff before opening a case.")
+            existing = cases.get(case_id)
+            initial = existing["revisions"][0] if existing else None
+            plan = molt_plan({**plan, "task": kickoff.get("task"), "criteria": kickoff.get("criteria")},
+                             cases, case_id, linked_keys, initial)
+            if existing:
+                if (existing["kickoff_digest"] != kickoff.get("digest")
+                        or any(initial[key] != value for key, value in plan.items())):
+                    raise ValueError("Preview the kickoff again before opening a different case.")
+                return {**self.snapshot(), "savedMoltCase": case_id}
+            preview = self.preview({**kickoff, "project": project["id"]})
+            if preview["digest"] != kickoff.get("digest"):
+                raise ValueError("The kickoff changed. Preview it again before opening a case.")
+            cases[case_id] = new_molt_case(case_id, preview, plan)
+        else:
+            case = cases.get(case_id) if isinstance(case_id, str) else None
+            if case is None or case["status"] != "triage":
+                raise ValueError("Choose a current case in triage.")
+            previous = case["revisions"][-1]
+            if data.get("revision") != previous["id"]:
+                raise ValueError("The plan changed. Refresh it before saving.")
+            plan = molt_plan(plan, cases, case_id, linked_keys, previous)
+            if any(previous[key] != value for key, value in plan.items()):
+                cases[case_id] = {**case, "revisions": [*case["revisions"], new_revision(plan)]}
+        project["molt_cases"] = list(cases.values())
+        return {**self.save_roadmap(project), "savedMoltCase": case_id}
+
     def apply_session_review(self, path, data):
         project = next((item for item in self.projects if item["id"] == data.get("project")), None)
         review = self.session_reviews.get(project["id"]) if project else None
@@ -509,6 +555,8 @@ class Tracker:
     def change(self, path, data):
         if path == "/api/roadmap":
             return self.update_roadmap(data)
+        if path == "/api/molt-case":
+            return self.change_molt_case(data)
         if path in ("/api/session-review-apply", "/api/session-review-dismiss"):
             return self.apply_session_review(path, data)
         if path == "/api/suggestion":
@@ -688,7 +736,8 @@ class Handler(BaseHTTPRequestHandler):
         if path not in ("/api/project", "/api/project-state", "/api/link", "/api/refresh", "/api/decision", "/api/eval", "/api/replay",
                         "/api/kickoff", "/api/launch", "/api/review", "/api/project-pin", "/api/run-acknowledge",
                         "/api/suggestion", "/api/project-draft", "/api/session-review", "/api/session-review-context",
-                        "/api/session-review-apply", "/api/session-review-dismiss", "/api/roadmap", "/api/roadmap-analyze"):
+                        "/api/session-review-apply", "/api/session-review-dismiss", "/api/roadmap", "/api/roadmap-analyze",
+                        "/api/molt-case"):
             self.send_json(404, {"error": "Page not found."})
             return
         try:

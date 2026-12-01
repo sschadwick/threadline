@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { api } from "./api";
+import { MoltPlanForm } from "./MoltPlanForm";
+import { moltCaseHref } from "./navigation";
 import { errorText, sourceNames, type ApplyDashboardChange, type DashboardState,
   type KickoffDraft, type KickoffPreview } from "./model";
 
@@ -20,6 +22,7 @@ export function KickoffForm({ data, pattern, initialProject, onApply, onCopy, on
   });
   const [preview, setPreview] = useState<{ draft: KickoffDraft; result: KickoffPreview }>();
   const [pending, setPending] = useState<"preview" | "launch">();
+  const [openingCase, setOpeningCase] = useState(false);
   const [error, setError] = useState("");
   const project = activeProjects.find((item) => item.id === draft.project);
   const workspaces = draft.provider ? data.runner.workspaces
@@ -98,11 +101,20 @@ export function KickoffForm({ data, pattern, initialProject, onApply, onCopy, on
         <label>Kickoff preview <textarea readOnly rows={12} value={ready.result.brief} /></label>
         <div className="workflow-actions">
           <button className="button secondary" type="button" onClick={() => onCopy(ready.result.brief, "Kickoff copied")}>Copy kickoff</button>
+          {ready.draft.pattern === "molt-sinai" && <button className="button secondary" type="button" disabled={Boolean(pending)}
+            onClick={() => setOpeningCase(true)}>Open MOLT Sinai case</button>}
           {ready.draft.provider && <button className="button primary" type="button" disabled={Boolean(pending) || running}
             onClick={() => void launch()}>{pending === "launch" ? "Starting…" : "Start session"}</button>}
         </div>
         {ready.draft.provider && running && <p className="muted">A session is already running. Check the Outbox for its result.</p>}
       </div>}
+      {openingCase && ready && project && <MoltPlanForm title="Open MOLT Sinai case" submitLabel="Save case"
+        task={ready.draft.task} criteria={ready.draft.criteria} project={project}
+        sessions={data.sessions.filter((session) => project.sessions.includes(session.key))}
+        onClose={() => setOpeningCase(false)} onSave={async (plan) => {
+          const result = await onApply(api.openMoltCase(ready.draft, ready.result, plan));
+          if (result.savedMoltCase) window.location.hash = moltCaseHref(project.id, result.savedMoltCase);
+        }} />}
       {error && <p className="form-error" role="alert">{error}</p>}
     </> : <p className="muted">Create a project to prepare its kickoff.</p>}
   </section>;

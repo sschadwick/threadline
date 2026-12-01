@@ -100,8 +100,38 @@ export interface Project extends ProjectFields, ProjectReminder {
   kickoff: string;
   session_review: SessionReview | null;
   roadmap: Milestone[];
+  molt_cases: MoltCase[];
   roadmap_attention: RoadmapAttention[];
   next_action: NextAction;
+}
+
+export interface MoltPlanDraft {
+  task: string;
+  baseline: string;
+  scope: string;
+  target_revision: string;
+  criteria: string;
+  risks: string;
+  session: string | null;
+  predecessors: string[];
+  url: string;
+  label: string;
+}
+
+export interface MoltPlan extends Omit<MoltPlanDraft, "url" | "label"> {
+  id: string;
+  date: string;
+  artifact: ProgressUpdate["artifact"];
+}
+
+export interface MoltCase {
+  id: string;
+  status: "triage" | "complete";
+  pattern_revision: number;
+  revisions: MoltPlan[];
+  blockers: string[];
+  next: string;
+  brief: string;
 }
 
 export interface Pattern {
@@ -185,6 +215,7 @@ export interface DashboardState {
   runner: { providers: SessionSource[]; workspaces: string[] };
   outbox: OutboxRun[];
   savedProject?: string;
+  savedMoltCase?: string;
   progressNotice?: string;
 }
 

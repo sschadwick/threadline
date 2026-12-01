@@ -12,6 +12,10 @@ export function projectHref(id: string) {
   return "#/projects/" + encodeURIComponent(id);
 }
 
+export function moltCaseHref(project: string, caseId: string) {
+  return projectHref(project) + "?case=" + encodeURIComponent(caseId);
+}
+
 export function roadmapHref(project: string, milestone: string | null, item: string | null = null, kind?: "review" | "handoff") {
   return projectHref(project) + "?focus=" + encodeURIComponent(
     (kind === "review" ? "progress-" : kind === "handoff" ? "handoff-" : "roadmap-") + (item || milestone || "section"),
@@ -43,6 +47,7 @@ export function useNavigation() {
     hash, view, filter: query.get("filter") ?? undefined,
     project: segment === "projects" && id ? decodeProject(id) : undefined,
     projectFocus: segment === "projects" ? query.get("focus") ?? undefined : undefined,
+    moltCase: segment === "projects" ? query.get("case") ?? undefined : undefined,
     kickoffProject: view === "patterns" ? query.get("project") ?? undefined : undefined,
     attentionProject: view === "attention" ? query.get("project") ?? undefined : undefined,
     outboxRun: view === "outbox" ? query.get("run") ?? undefined : undefined,

@@ -23,3 +23,5 @@
 .outbox-proposal { margin-top: 8px; border: 1px solid var(--line); padding: 9px; border-radius: 5px; }
 .outbox-proposal h4 { margin: 0; font-size: 13px; }
 .audit-commit { overflow-wrap: anywhere; }
+
+.molt-plan-text { white-space: pre-wrap; overflow-wrap: anywhere; }
