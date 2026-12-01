@@ -3,10 +3,11 @@ import { api } from "./api";
 import { errorText, type ApplyDashboardChange, type DashboardState, type KickoffEval, type Project } from "./model";
 import { PatternEvalForm, PatternEvalHistory } from "./PatternEval";
 
-export function KickoffEvals({ project, patterns, runner, onApply }: {
+export function KickoffEvals({ project, patterns, providers, runnerRunning, onApply }: {
   project: Project;
   patterns: DashboardState["patterns"];
-  runner: DashboardState["runner"];
+  providers: DashboardState["runner"]["providers"];
+  runnerRunning: boolean;
   onApply: ApplyDashboardChange;
 }) {
   const [replaying, setReplaying] = useState<string>();
@@ -36,8 +37,9 @@ export function KickoffEvals({ project, patterns, runner, onApply }: {
           {item.runs > 0 && <span className="muted">{item.runs} {item.runs === 1 ? "run" : "runs"}</span>}
         </div>
         <div aria-live="polite">{item.last_result && <EvalResult result={item.last_result} />}</div>
-        {!project.archived && runner.providers.length > 0 &&
-          <PatternEvalForm project={project.id} item={item} patterns={patterns} runner={runner} onApply={onApply} />}
+        {!project.archived && providers.length > 0 &&
+          <PatternEvalForm project={project.id} item={item} patterns={patterns} providers={providers}
+            runnerRunning={runnerRunning} onApply={onApply} />}
         <PatternEvalHistory item={item} />
       </li>)}
     </ul> : <p className="muted small">Save an active decision as an eval to check what a kickoff carries forward.</p>}

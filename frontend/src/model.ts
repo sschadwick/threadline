@@ -209,8 +209,9 @@ export interface DashboardState {
   scanned: number;
   demo: boolean;
   patterns: Pattern[];
-  runner: { providers: SessionSource[]; workspaces: string[]; running: boolean };
+  runner: { providers: SessionSource[]; workspaces: string[] };
   outbox: OutboxRun[];
+  runner_running: boolean;
   savedProject?: string;
   progressNotice?: string;
 }

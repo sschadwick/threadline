@@ -41,7 +41,7 @@ export function useDashboard(paused: boolean) {
     return () => window.clearInterval(timer);
   }, [paused, refresh]);
 
-  const running = data?.runner.running;
+  const running = data?.runner_running;
   useEffect(() => {
     if (!running || paused) return;
     const timer = window.setInterval(() => {

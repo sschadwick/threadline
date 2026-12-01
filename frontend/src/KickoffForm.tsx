@@ -25,7 +25,7 @@ export function KickoffForm({ data, pattern, initialProject, onApply, onCopy, on
   const workspaces = draft.provider ? data.runner.workspaces
     : [...new Set([...(project?.workspaces ?? []), ...data.runner.workspaces])];
   const ready = preview?.draft.pattern === pattern ? preview : undefined;
-  const running = data.runner.running;
+  const running = data.runner_running;
 
   function change(fields: Partial<typeof draft>) {
     setDraft((previous) => ({ ...previous, ...fields }));

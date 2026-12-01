@@ -11,11 +11,12 @@ interface Props {
   project: Project;
   sessions: Session[];
   patterns: DashboardState["patterns"];
-  runner: DashboardState["runner"];
+  providers: DashboardState["runner"]["providers"];
+  runnerRunning: boolean;
   onApply: ApplyDashboardChange;
 }
 
-export function DecisionPanel({ project, sessions, patterns, runner, onApply }: Props) {
+export function DecisionPanel({ project, sessions, patterns, providers, runnerRunning, onApply }: Props) {
   const [editor, setEditor] = useState<Editor>();
   const superseded = new Set(project.decisions.map((decision) => decision.supersedes));
   const close = () => setEditor(undefined);
@@ -50,7 +51,7 @@ export function DecisionPanel({ project, sessions, patterns, runner, onApply }: 
         })}
       </ol> : <p className="muted small">Record choices you want future sessions to carry forward.</p>}
     </section>
-    <KickoffEvals project={project} patterns={patterns} runner={runner} onApply={onApply} />
+    <KickoffEvals project={project} patterns={patterns} providers={providers} runnerRunning={runnerRunning} onApply={onApply} />
     {editor?.kind === "decision" && <FormDialog id="decision-dialog" formId="decision-form"
       title={editor.previous ? "Supersede decision" : "Add decision"} submitLabel="Save decision" onClose={close}
       onSubmit={async (values) => {

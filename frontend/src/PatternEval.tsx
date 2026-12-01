@@ -3,11 +3,12 @@ import { api } from "./api";
 import { errorText, shortDate, sourceNames, type ApplyDashboardChange, type DashboardState, type KickoffEval,
   type KickoffPreview, type PatternEvalDraft, type SessionSource } from "./model";
 
-export function PatternEvalForm({ project, item, patterns, runner, onApply }: {
+export function PatternEvalForm({ project, item, patterns, providers, runnerRunning, onApply }: {
   project: string;
   item: KickoffEval;
   patterns: DashboardState["patterns"];
-  runner: DashboardState["runner"];
+  providers: SessionSource[];
+  runnerRunning: boolean;
   onApply: ApplyDashboardChange;
 }) {
   const toggle = useRef<HTMLButtonElement>(null);
@@ -38,7 +39,7 @@ export function PatternEvalForm({ project, item, patterns, runner, onApply }: {
   }
 
   async function launch() {
-    if (!preview || runner.running) return;
+    if (!preview || runnerRunning) return;
     setPending("launch");
     setError("");
     try {
@@ -67,7 +68,7 @@ export function PatternEvalForm({ project, item, patterns, runner, onApply }: {
             </option>)}
           </select></label>
           <label>Runner <select name="provider" required>
-            {runner.providers.map((provider) => <option key={provider} value={provider}>{sourceNames[provider]}</option>)}
+            {providers.map((provider) => <option key={provider} value={provider}>{sourceNames[provider]}</option>)}
           </select></label>
           <button className="button secondary" type="submit">
             {pending === "preview" ? "Preparing..." : "Preview pattern eval"}
@@ -76,9 +77,9 @@ export function PatternEvalForm({ project, item, patterns, runner, onApply }: {
       </form>
       {preview && <>
         <label>Frozen eval brief <textarea readOnly rows={8} value={preview.result.brief} /></label>
-        <button className="button primary" type="button" disabled={Boolean(pending) || runner.running}
+        <button className="button primary" type="button" disabled={Boolean(pending) || runnerRunning}
           onClick={() => void launch()}>{pending === "launch" ? "Starting..." : "Start eval"}</button>
-        {runner.running && <p className="muted">A runner session is already in progress.</p>}
+        {runnerRunning && <p className="muted">A runner session is already in progress.</p>}
       </>}
       {error && <p className="form-error" role="alert">{error}</p>}
     </>}

@@ -191,9 +191,9 @@ class Tracker:
         projects.sort(key=lambda p: p["updated"], reverse=True)
         return {"projects": projects, "sessions": rows, "sources": self.sources,
                 "suggestions": suggestions, "scanned": self.scanned, "statuses": STATUSES,
-                "demo": self.demo, "patterns": PATTERNS,
-                "runner": {**self.runner.options(), "running": any(run["status"] == "running" for run in self.runs)},
+                "demo": self.demo, "patterns": PATTERNS, "runner": self.runner.options(),
                 "drafting": self.draft_lock.locked(),
+                "runner_running": any(run["status"] == "running" for run in self.runs),
                 "outbox": [{**{key: run[key] for key in RUN_FIELDS}, "acknowledged": run.get("acknowledged", False),
                             "audit": run.get("audit"), "usage": run.get("usage")}
                            for run in reversed(self.runs) if "eval" not in run]}

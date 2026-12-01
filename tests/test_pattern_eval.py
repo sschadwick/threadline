@@ -61,7 +61,7 @@ class PatternEvalTest(unittest.TestCase):
         request = {**draft, "digest": preview["digest"], "request_id": uuid4().hex}
         with self.tracker.lock:
             snapshot = self.tracker.launch(request)
-            self.assertTrue(snapshot["runner"]["running"])
+            self.assertTrue(snapshot["runner_running"])
             self.assertEqual(snapshot["outbox"], [])
         self.tracker.worker.join(5)
         self.assertFalse(self.tracker.worker.is_alive())
@@ -103,7 +103,7 @@ class PatternEvalTest(unittest.TestCase):
             self.assertEqual(schema, EVAL_SCHEMA)
             self.assertEqual(options, {"eval_only": True})
         self.assertEqual(state["outbox"], [])
-        self.assertFalse(state["runner"]["running"])
+        self.assertFalse(state["runner_running"])
         project = state["projects"][0]
         self.assertEqual(project["summary"], "New checkpoint")
         self.assertEqual(len(project["decisions"]), 2)
