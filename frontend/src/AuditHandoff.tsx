@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { api } from "./api";
 import { errorText, sourceNames, type ApplyDashboardChange, type AuditCandidate, type DashboardState,
-  type KickoffPreview, type Project, type RoadmapLocation, type Session, type SessionSource, type WorkItem } from "./model";
+  type KickoffPreview, type Project, type RoadmapLocation, type Session, type WorkItem } from "./model";
 
 interface Props {
   project: Project;
@@ -84,24 +84,6 @@ export function AuditHandoff({ project, location, item, sessions, runner, closed
   </section>;
 }
 
-export function ProjectAgents({ project, sessions }: { project: Project; sessions: Session[] }) {
-  const agents = new Set<string>();
-  for (const milestone of project.roadmap) {
-    for (const item of milestone.items) {
-      const candidate = item.audit_candidate;
-      if (!candidate) continue;
-      const producer = sessions.find((session) => session.key === candidate.producer);
-      if (producer) agents.add(`Producer · ${sourceNames[producer.source]}`);
-      agents.add(`Auditor · ${sourceNames[candidate.auditor]}`);
-    }
-  }
-  if (!agents.size) return null;
-  return <section className="checkpoint" aria-labelledby="project-agents-heading">
-    <h2 id="project-agents-heading">Project agents</h2>
-    <ul>{[...agents].map((agent) => <li key={agent}>{agent}</li>)}</ul>
-  </section>;
-}
-
 function CandidateForm({ candidate, project, sessions, runner, busy, onSave, onCancel }: {
   candidate?: AuditCandidate;
   project: Project;
@@ -114,12 +96,15 @@ function CandidateForm({ candidate, project, sessions, runner, busy, onSave, onC
   const superseded = new Set(project.decisions.map((row) => row.supersedes));
   const active = project.decisions.filter((row) => !superseded.has(row.id));
   const producers = sessions.filter((session) => session.workspace);
+  const auditors = project.agents.filter((agent) => agent.role === "auditor");
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
     const producer = producers.find((session) => session.key === fields.get("producer"));
-    if (!producer) return;
-    onSave({ producer: producer.key, workspace: producer.workspace, auditor: fields.get("auditor") as SessionSource,
+    const choice = fields.get("auditor");
+    const auditor = auditors.find((agent) => agent.id === choice)?.provider ?? choice;
+    if (!producer || (auditor !== "codex" && auditor !== "claude")) return;
+    onSave({ producer: producer.key, workspace: producer.workspace, auditor,
       commit: String(fields.get("commit")), checks: String(fields.get("checks")), decisions: fields.getAll("decisions").map(String) });
   }
   if (!producers.length) return <>
@@ -133,8 +118,13 @@ function CandidateForm({ candidate, project, sessions, runner, busy, onSave, onC
         {sourceNames[session.source]} · {session.title}
       </option>)}
     </select></label>
-    <label>Auditor<select name="auditor" defaultValue={candidate?.auditor ?? runner.providers[0] ?? "codex"}>
-      <option value="codex">Codex</option><option value="claude">Claude Code</option>
+    <label>Auditor<select name="auditor" defaultValue={candidate?.auditor ?? auditors[0]?.id ?? runner.providers[0] ?? "codex"}>
+      {auditors.length > 0 && <optgroup label="Project auditors">
+        {auditors.map((agent) => <option key={agent.id} value={agent.id}>
+          {agent.name} ({sourceNames[agent.provider]}{runner.providers.includes(agent.provider) ? "" : ", runner unavailable"})
+        </option>)}
+      </optgroup>}
+      {Object.entries(sourceNames).map(([provider, label]) => <option key={provider} value={provider}>{label}</option>)}
     </select></label>
     <label>Full Git commit hash<input name="commit" pattern="[a-fA-F0-9]{40}([a-fA-F0-9]{24})?" required defaultValue={candidate?.commit} /></label>
     <label>Reported check results<textarea name="checks" maxLength={800} required defaultValue={candidate?.checks} /></label>

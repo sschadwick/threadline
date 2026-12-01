@@ -116,6 +116,47 @@ class HandoffTest(unittest.TestCase):
         self.tracker = self.restore()
         self.assertEqual(self.work_item()["audit"]["status"], "accepted")
 
+    def test_project_agent_assignments_persist_without_rebinding_an_audit(self):
+        self.assertEqual(self.snapshot()["agents"], [])
+        producer = self.tracker.change("/api/project-agent", {"id": self.project, "action": "save",
+            "name": " Builder ", "role": "producer", "provider": "codex"})["projects"][0]["agents"][0]
+        self.tracker.change("/api/project-agent", {"id": self.project, "action": "save",
+            "name": "Reviewer", "role": "auditor", "provider": "claude"})
+        self.tracker = self.restore()
+        self.assertIsNone(self.work_item().get("audit_candidate"))
+        saved_producer, auditor = self.snapshot()["agents"]
+        self.assertEqual(saved_producer, {**producer, "name": "Builder"})
+        self.assertEqual((auditor["name"], auditor["role"], auditor["provider"]), ("Reviewer", "auditor", "claude"))
+
+        self.candidate(auditor=auditor["provider"])
+        candidate = self.work_item()["audit_candidate"]
+        preview = self.tracker.preview(self.draft)
+        self.assertEqual(preview["provider"], "claude")
+        self.assertFalse(self.runner.attempts)
+        request = self.launch(preview)
+        run = self.tracker.runs[0].copy()
+
+        self.tracker.change("/api/project-agent", {"id": self.project, "action": "save", "agent": auditor["id"],
+            "name": "New reviewer", "role": "auditor", "provider": "codex"})
+        self.tracker.change("/api/project-agent", {"id": self.project, "action": "remove", "agent": producer["id"]})
+        self.tracker = self.restore()
+        self.assertEqual(self.snapshot()["agents"], [{**auditor, "name": "New reviewer", "provider": "codex"}])
+        self.assertEqual(self.work_item()["audit_candidate"], candidate)
+        self.assertEqual(self.tracker.runs, [run])
+        self.tracker.review({"run": request["request_id"], "proposal": "audit", "action": "accept"})
+        self.assertEqual(self.work_item()["audit"]["status"], "accepted")
+
+    def test_project_agent_changes_reject_invalid_inputs(self):
+        assignment = {"id": self.project, "action": "save", "name": "Reviewer", "role": "auditor", "provider": "claude"}
+        for invalid in ({"name": " "}, {"name": "a" * 81}, {"role": "other"}, {"provider": ["claude"]},
+                        {"agent": "unknown"}, {"action": "remove"}):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                self.tracker.change("/api/project-agent", {**assignment, **invalid})
+        self.assertEqual(self.snapshot()["agents"], [])
+        self.tracker.change("/api/project-state", {"id": self.project, "archived": True})
+        with self.assertRaisesRegex(ValueError, "Restore this project"):
+            self.tracker.change("/api/project-agent", assignment)
+
     def test_changed_handoff_invalidates_preview_and_acceptance(self):
         self.candidate()
         first = self.tracker.preview(self.draft)

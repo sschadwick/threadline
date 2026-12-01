@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
-import { ProjectAgents } from "./AuditHandoff";
 import { ContinueProject } from "./ContinueProject";
 import { DecisionPanel } from "./DecisionPanel";
 import { LinkedSessions } from "./LinkedSessions";
 import { SessionAnalysis } from "./SessionAnalysis";
 import { dateLabel, errorText, type ApplyDashboardChange, type DashboardState, type Project, type Session } from "./model";
 import { attentionHref } from "./navigation";
+import { ProjectAgents } from "./ProjectAgents";
 import { NextActionCard, ProjectRoadmap } from "./ProjectRoadmap";
 import { RevisitMark } from "./ProjectStatus";
 import type { SessionActions } from "./SessionCard";
@@ -97,7 +97,7 @@ export function ProjectDetails({ project, sessions, statuses, runner, needsAtten
           <p>{project.summary || "No checkpoint recorded."}</p>
           <p className="evidence">{project.evidence && project.evidence + " · "}{dateLabel(project.checkpoint)}</p>
         </section>
-        <ProjectAgents project={project} sessions={sessions} />
+        <ProjectAgents project={project} sessions={sessions} onApply={onApply} />
         <ProjectRoadmap project={project} sessions={sessions} providers={runner.providers} runner={runner}
           onApply={onApply} onResume={onResume} onCopy={onCopy} />
         <ContinueProject project={project} pinned={pinned} onCopy={onCopy} onResume={onResume} onKickoff={onKickoff} />

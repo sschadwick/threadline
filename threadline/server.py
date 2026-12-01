@@ -22,7 +22,7 @@ from .demo import demo_content
 from .discovery import suggest_projects
 from .handoff import PATTERN, audit_brief, audit_context, audit_status, binding, digest, save_candidate
 from .history import load_history, organize
-from .kickoff import eval_summary, new_decision, new_eval, render_kickoff, replay, revisit_state, update_revisit
+from .kickoff import eval_summary, new_decision, new_eval, render_kickoff, replay, required_text, revisit_state, update_revisit
 from .patterns import PATTERNS, checkpoint_fields, preview_kickoff
 from .project_draft import prepare_draft, validate_draft
 from .roadmap import (PROGRESS_SCHEMA, change_roadmap, continuation, next_action, progress_prompt,
@@ -176,6 +176,7 @@ class Tracker:
                              "revisit_on": project.get("revisit_on"),
                              "workspaces": sorted(set(project["roots"]) | {row["workspace"] for row in linked if row["workspace"]}),
                              "sessions": [row["key"] for row in linked],
+                             "agents": project.get("agents", []),
                              "decisions": decisions,
                              "session_review": {**review, "stale": review["fingerprint"] != fingerprint(project, [row["key"] for row in linked])}
                              if review and not review.get("applied") else None,
@@ -606,6 +607,8 @@ class Tracker:
                     if not any(session["key"] == key for session in linked[project_id]):
                         raise ValueError("Choose a session linked to the project.")
                 project["continuation_session"] = key
+            elif path == "/api/project-agent":
+                self.change_project_agents(project, data)
             else:
                 self.change_kickoff(project, path, data, known)
             projects[projects.index(previous)] = project
@@ -615,6 +618,32 @@ class Tracker:
                 projects[index] = {**project, "continuation_session": None}
         self.save(projects, overrides)
         return {**self.snapshot(), "savedProject": project_id}
+
+    def change_project_agents(self, project, data):
+        if project.get("archived"):
+            raise ValueError("Restore this project before changing agent assignments.")
+        assignments = list(project.get("agents", []))
+        identity = data.get("agent")
+        index = next((i for i, row in enumerate(assignments) if row["id"] == identity), None)
+        if identity is not None and index is None:
+            raise ValueError("Agent assignment not found on this project.")
+        if data.get("action") == "remove" and index is not None:
+            assignments.pop(index)
+        elif data.get("action") == "save":
+            role, provider = data.get("role"), data.get("provider")
+            if role not in ("producer", "auditor"):
+                raise ValueError("Choose Producer or Auditor.")
+            if not isinstance(provider, str) or provider not in PROVIDERS:
+                raise ValueError("Choose a supported provider.")
+            assignment = {"id": identity if index is not None else uuid4().hex,
+                          "name": required_text(data, "name", 80), "role": role, "provider": provider}
+            if index is None:
+                assignments.append(assignment)
+            else:
+                assignments[index] = assignment
+        else:
+            raise ValueError("Choose an agent assignment to save or remove.")
+        project["agents"] = assignments
 
     def change_kickoff(self, project, path, data, known):
         decisions = project.get("decisions", [])
@@ -685,7 +714,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(403, {"error": "Use the dashboard from an allowed client to make changes."})
             return
         path = self.path.partition("?")[0]
-        if path not in ("/api/project", "/api/project-state", "/api/link", "/api/refresh", "/api/decision", "/api/eval", "/api/replay",
+        if path not in ("/api/project", "/api/project-state", "/api/project-agent", "/api/link", "/api/refresh", "/api/decision", "/api/eval", "/api/replay",
                         "/api/kickoff", "/api/launch", "/api/review", "/api/project-pin", "/api/run-acknowledge",
                         "/api/suggestion", "/api/project-draft", "/api/session-review", "/api/session-review-context",
                         "/api/session-review-apply", "/api/session-review-dismiss", "/api/roadmap", "/api/roadmap-analyze"):
