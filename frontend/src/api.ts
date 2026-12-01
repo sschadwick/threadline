@@ -1,7 +1,8 @@
 import type {
-  DashboardState, DecisionDraft, EvalDraft, KickoffDraft, KickoffPreview, MoltPlanDraft, ProjectDraft, ProjectDraftRequest, ProjectFields,
+  DashboardState, DecisionDraft, EvalDraft, KickoffDraft, KickoffPreview, ProjectDraft, ProjectDraftRequest, ProjectFields,
   ProjectStateChange, Proposal, ReviewAction, RoadmapLocation, SessionEvidence, SessionSource,
 } from "./model";
+import type { MoltPlanDraft } from "./model";
 
 async function request<T = DashboardState>(path: string, body?: object, signal?: AbortSignal): Promise<T> {
   const response = await fetch(path, body === undefined ? { signal } : {
@@ -30,12 +31,6 @@ export const api = {
   saveEval: (id: string, draft: EvalDraft) => request("/api/eval", { id, ...draft }),
   replay: (id: string, evalId: string) => request("/api/replay", { id, case: evalId }),
   previewKickoff: (draft: KickoffDraft) => request<KickoffPreview>("/api/kickoff", draft),
-  openMoltCase: (draft: KickoffDraft, preview: KickoffPreview, plan: MoltPlanDraft) =>
-    request("/api/molt-case", {
-      project: draft.project, kickoff: { ...draft, digest: preview.digest, request_id: preview.request_id }, plan,
-    }),
-  reviseMoltCase: (project: string, caseId: string, revision: string, plan: MoltPlanDraft) =>
-    request("/api/molt-case", { project, case: caseId, revision, plan }),
   launch: (draft: KickoffDraft, preview: KickoffPreview) => request("/api/launch", {
     ...draft, digest: preview.digest, request_id: preview.request_id,
   }),
@@ -51,4 +46,10 @@ export const api = {
   applySessionReview: (project: string, review: string, decisions: string[], evals: string[]) =>
     request("/api/session-review-apply", { project, review, decisions, evals }),
   dismissSessionReview: (project: string, review: string) => request("/api/session-review-dismiss", { project, review }),
+  openMoltCase: (draft: KickoffDraft, preview: KickoffPreview, plan: MoltPlanDraft) =>
+    request("/api/molt-case", {
+      project: draft.project, kickoff: { ...draft, digest: preview.digest, request_id: preview.request_id }, plan,
+    }),
+  reviseMoltCase: (project: string, caseId: string, revision: string, plan: MoltPlanDraft) =>
+    request("/api/molt-case", { project, case: caseId, revision, plan }),
 };

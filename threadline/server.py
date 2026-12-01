@@ -23,9 +23,9 @@ from .discovery import suggest_projects
 from .handoff import PATTERN, audit_brief, audit_context, audit_status, binding, digest, save_candidate
 from .history import load_history, organize
 from .kickoff import eval_summary, new_decision, new_eval, render_kickoff, replay, revisit_state, update_revisit
-from .molt import MOLT_PATTERN, molt_case_views, molt_plan, new_molt_case, new_revision
 from .patterns import PATTERNS, checkpoint_fields, preview_kickoff
 from .project_draft import prepare_draft, validate_draft
+from .molt import MOLT_PATTERN, molt_case_views, molt_plan, new_molt_case, new_revision
 from .roadmap import (PROGRESS_SCHEMA, change_roadmap, continuation, next_action, progress_prompt,
                       roadmap_view, target_for, validate_progress)
 from .runner import PROVIDERS, RunError, Runner
