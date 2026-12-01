@@ -378,11 +378,14 @@ class Tracker:
         roadmap = project.setdefault("roadmap", [])
         change_roadmap(roadmap, data, linked_keys)
         if action in ("save", "progress", "accept") and data.get("status") == "done" and data.get("item") is not None:
-            milestone, item = target_for(roadmap, data)
+            _, item = target_for(roadmap, data)
             _, original = target_for(previous["roadmap"], data)
-            if (original["status"] != "done" and "audit_candidate" in item
-                    and audit_status(project, milestone, item, linked_keys, self.runs)["status"] != "accepted"):
-                raise ValueError("Accept the current candidate audit in the Outbox before marking this work item done.")
+            if original["status"] != "done" and "audit_candidate" in item:
+                current = next(row for row in self.snapshot()["projects"] if row["id"] == project["id"])
+                _, audited = target_for(current["roadmap"], data)
+                if (audited["audit"]["status"] != "accepted"
+                        or any(item[field] != original[field] for field in ("title", "outcome"))):
+                    raise ValueError("Accept the current candidate audit in the Outbox before marking this work item done.")
         return self.save_roadmap(project)
 
     def apply_session_review(self, path, data):
