@@ -1,5 +1,5 @@
 import type {
-  DashboardState, DecisionDraft, EvalDraft, KickoffDraft, KickoffPreview, ProjectDraft, ProjectDraftRequest, ProjectFields,
+  DashboardState, DecisionDraft, EvalDraft, KickoffDraft, KickoffPreview, ProjectAgent, ProjectDraft, ProjectDraftRequest, ProjectFields,
   ProjectStateChange, Proposal, ReviewAction, RoadmapLocation, SessionEvidence, SessionSource,
 } from "./model";
 
@@ -25,6 +25,9 @@ export const api = {
   reviewSuggestion: (suggestion: string, dismissed: boolean) => request("/api/suggestion", { suggestion, dismissed }),
   setProjectState: (id: string, change: ProjectStateChange) => request("/api/project-state", { id, ...change }),
   setContinuation: (id: string, session: string | null) => request("/api/project-pin", { id, session }),
+  saveProjectAgent: (id: string, agent: string | undefined, draft: Omit<ProjectAgent, "id">) =>
+    request("/api/project-agent", { id, agent, action: "save", ...draft }),
+  removeProjectAgent: (id: string, agent: string) => request("/api/project-agent", { id, agent, action: "remove" }),
   linkSession: (session: string, id: string | null) => request("/api/link", { session, id }),
   saveDecision: (id: string, draft: DecisionDraft) => request("/api/decision", { id, ...draft }),
   saveEval: (id: string, draft: EvalDraft) => request("/api/eval", { id, ...draft }),

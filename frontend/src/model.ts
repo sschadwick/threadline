@@ -85,6 +85,13 @@ export interface KickoffEval {
   } | null;
 }
 
+export interface ProjectAgent {
+  id: string;
+  name: string;
+  role: "producer" | "auditor";
+  provider: SessionSource;
+}
+
 export interface Project extends ProjectFields, ProjectReminder {
   id: string;
   archived: boolean;
@@ -94,6 +101,7 @@ export interface Project extends ProjectFields, ProjectReminder {
   revisit: boolean;
   revisit_state: "later" | "due" | "inactive" | null;
   sessions: string[];
+  agents: ProjectAgent[];
   workspaces: string[];
   decisions: Decision[];
   evals: KickoffEval[];
