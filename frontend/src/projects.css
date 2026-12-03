@@ -5,10 +5,10 @@
 .list-head > div:first-child { display: flex; align-items: center; gap: 8px; }
 h2 { font-size: 16px; font-weight: 675; letter-spacing: -.025em; }
 #list-count, .session-title > span { background: #252e25; color: var(--muted); border: 1px solid #354135; padding: 1px 5px; border-radius: 4px; font: 10px/1.4 var(--mono); }
-.list-actions { display: flex; align-items: center; gap: 7px; }
+.list-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
 input, select, textarea { color: var(--text); background: #141a15; border: 1px solid var(--line); border-radius: 5px; padding: 7px 9px; min-width: 0; }
 input::placeholder, textarea::placeholder { color: var(--faint); }
-select#sort { font-size: 11px; width: 96px; min-height: 31px; padding: 3px; }
+select#sort, .project-label-filter { font-size: 11px; width: 96px; min-height: 31px; padding: 3px; }
 .search { display: flex; align-items: center; gap: 6px; min-width: 0; width: min(13vw, 165px); min-height: 31px; padding: 0 7px; border: 1px solid var(--line); border-radius: 5px; background: #141a15; }
 .search span { color: var(--faint); font-size: 19px; line-height: 1; }
 .search input { background: transparent; border: none; padding: 4px 0; width: 100%; font-size: 11px; }
@@ -28,6 +28,13 @@ select#sort { font-size: 11px; width: 96px; min-height: 31px; padding: 3px; }
 .project-row:hover { background: #222d22; }
 .project-row:focus-visible { outline-offset: -2px; }
 .project-cell { min-width: 0; display: flex; align-items: center; gap: 10px; }
+.project-cell > span:last-child { min-width: 0; }
+.project-labels { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.project-cell .project-labels { margin-top: 4px; }
+.project-labels > span {
+  min-width: 0; padding: 1px 5px; border: 1px solid var(--line); border-radius: 4px;
+  color: var(--muted); font-size: 10px; overflow-wrap: anywhere;
+}
 .project-cell strong { display: block; overflow-wrap: anywhere; font-size: 13px; line-height: 1.25; font-weight: 670; }
 .project-cell small { display: block; color: var(--faint); font-size: 11px; margin-top: 3px; line-height: 1.22; }
 .tile { display: grid; place-items: center; flex: 0 0 32px; height: 32px; border: 1px solid var(--tone-border); border-radius: 6px; color: var(--tone); background: var(--tone-bg); font: 11px var(--mono); }

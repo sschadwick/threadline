@@ -7,6 +7,7 @@ import { LinkedSessions } from "./LinkedSessions";
 import { SessionAnalysis } from "./SessionAnalysis";
 import { dateLabel, errorText, type ApplyDashboardChange, type DashboardState, type Project, type Session } from "./model";
 import { attentionHref } from "./navigation";
+import { ProjectLabels } from "./ProjectLabels";
 import { NextActionCard, ProjectRoadmap } from "./ProjectRoadmap";
 import { RevisitMark } from "./ProjectStatus";
 import type { SessionActions } from "./SessionCard";
@@ -71,6 +72,7 @@ export function ProjectDetails({ project, sessions, statuses, runner, needsAtten
         <h1 id="detail-heading" ref={heading} tabIndex={-1}>{project.name}</h1>
         <div className="detail-meta">
           <span>{project.area || "General"}</span>
+          <ProjectLabels labels={project.labels} />
           {project.archived && <strong>Archived project</strong>}
           <RevisitMark project={project} />
           {!project.archived && project.revisit_on && <span>Follow-up {dateLabel(project.revisit_on)}</span>}

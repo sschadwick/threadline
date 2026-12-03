@@ -40,6 +40,17 @@ RUN_FIELDS = ("id", "project", "pattern", "pattern_revision", "provider", "works
               "started", "finished", "session_id", "result", "error", "review")
 
 
+def project_labels(values):
+    if not isinstance(values, list) or len(values) > 12 or any(not isinstance(value, str) for value in values):
+        raise ValueError("Provide a list of up to 12 project labels.")
+    labels = [value.strip() for value in values]
+    if any(not 1 <= len(label) <= 40 or "," in label or not label.isprintable() for label in labels):
+        raise ValueError("Each project label must have 1 to 40 printable characters without commas.")
+    if len({label.lower() for label in labels}) != len(labels):
+        raise ValueError("Project labels must be unique regardless of case.")
+    return labels
+
+
 class Tracker:
     def __init__(self, data, codex, claude, demo=False, runner=None, *, live_activity=False, codex_socket=None):
         self.path = data
@@ -86,6 +97,8 @@ class Tracker:
                             or any(not isinstance(project[key], list) or any(not isinstance(value, str) for value in project[key])
                                    for key in ("aliases", "roots", "sessions"))):
                         raise ValueError("Invalid project")
+                    if "labels" in project:
+                        project["labels"] = project_labels(project["labels"])
                     if not isinstance(project.get("roadmap", []), list):
                         raise ValueError("Invalid roadmap")
                     date.fromisoformat(project["checkpoint"])
@@ -168,7 +181,7 @@ class Tracker:
                         kickoff = target["brief"]
             if action["kind"] == "plan" and action["milestone"] is None:
                 kickoff = render_kickoff({**project, "next": action["title"]}, linked, decisions)
-            projects.append({**fields, "updated": updated,
+            projects.append({**fields, "updated": updated, "labels": project.get("labels", []),
                              "revisit": reminder in ("due", "inactive"), "revisit_state": reminder,
                              "archived": project.get("archived", False),
                              "continuation_session": pin if any(row["key"] == pin for row in linked) else None,
@@ -549,6 +562,8 @@ class Tracker:
                 if not isinstance(value, str) or len(value) > limit:
                     raise ValueError(f"{field.capitalize()} must be at most {limit} characters.")
                 values[field] = value.strip()
+            if "labels" in data:
+                values["labels"] = project_labels(data["labels"])
             status = "In production" if data.get("in_production") is True else data.get("status")
             if not values["name"] or status not in STATUSES:
                 raise ValueError("Enter a project name and status.")
