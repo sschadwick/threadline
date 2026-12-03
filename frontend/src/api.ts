@@ -2,6 +2,7 @@ import type {
   DashboardState, DecisionDraft, EvalDraft, KickoffDraft, KickoffPreview, ProjectDraft, ProjectDraftRequest, ProjectFields,
   PatternEvalDraft, ProjectStateChange, Proposal, ReviewAction, RoadmapLocation, SessionEvidence, SessionSource,
 } from "./model";
+import type { MoltPlanDraft } from "./model";
 
 async function request<T = DashboardState>(path: string, body?: object, signal?: AbortSignal): Promise<T> {
   const response = await fetch(path, body === undefined ? { signal } : {
@@ -47,4 +48,10 @@ export const api = {
   applySessionReview: (project: string, review: string, decisions: string[], evals: string[]) =>
     request("/api/session-review-apply", { project, review, decisions, evals }),
   dismissSessionReview: (project: string, review: string) => request("/api/session-review-dismiss", { project, review }),
+  openMoltCase: (draft: KickoffDraft, preview: KickoffPreview, plan: MoltPlanDraft) =>
+    request("/api/molt-case", {
+      project: draft.project, kickoff: { ...draft, digest: preview.digest, request_id: preview.request_id }, plan,
+    }),
+  reviseMoltCase: (project: string, caseId: string, revision: string, plan: MoltPlanDraft) =>
+    request("/api/molt-case", { project, case: caseId, revision, plan }),
 };

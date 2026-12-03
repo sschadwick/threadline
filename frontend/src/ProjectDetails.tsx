@@ -4,6 +4,7 @@ import { ProjectAgents } from "./AuditHandoff";
 import { ContinueProject } from "./ContinueProject";
 import { DecisionPanel } from "./DecisionPanel";
 import { LinkedSessions } from "./LinkedSessions";
+import { ProjectMoltCases } from "./MoltCasePage";
 import { SessionAnalysis } from "./SessionAnalysis";
 import { dateLabel, errorText, type ApplyDashboardChange, type DashboardState, type Project, type Session } from "./model";
 import { attentionHref } from "./navigation";
@@ -102,6 +103,7 @@ export function ProjectDetails({ project, sessions, statuses, runner, patterns, 
           <p className="evidence">{project.evidence && project.evidence + " · "}{dateLabel(project.checkpoint)}</p>
         </section>
         <ProjectAgents project={project} sessions={sessions} />
+        <ProjectMoltCases project={project} />
         <ProjectRoadmap project={project} sessions={sessions} providers={runner.providers} runner={runner}
           onApply={onApply} onResume={onResume} onCopy={onCopy} />
         <ContinueProject project={project} pinned={pinned} onCopy={onCopy} onResume={onResume} onKickoff={onKickoff} />
