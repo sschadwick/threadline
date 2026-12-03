@@ -79,6 +79,7 @@ export function App() {
         <ProjectDetails key={project.id} project={project} sessions={linked} statuses={data.statuses}
           runner={data.demo ? { providers: [], workspaces: [], checks: [] } : data.runner}
           needsAttention={projectQueue ? attentionSize(projectQueue) : 0} focus={navigation.projectFocus}
+          patterns={data.patterns} runnerRunning={data.runner_running}
           onEdit={(project) => setEditor({ kind: "project", project })} onCopy={copy} onApply={apply} onNotify={notify}
           onKickoff={(project) => navigate("patterns", undefined, project)} {...sessionActions} />
         : <div><h1>Project unavailable</h1><a className="project-back" href="#/projects">Back to projects</a></div>)}

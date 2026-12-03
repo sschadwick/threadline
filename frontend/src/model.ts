@@ -70,12 +70,39 @@ export interface EvalDraft {
   decision: string;
 }
 
+export interface PatternEvalRun {
+  id: string;
+  pattern_title: string;
+  pattern_revision: number;
+  provider: SessionSource;
+  status: "running" | "completed" | "failed" | "interrupted";
+  started: number;
+  finished: number | null;
+  expected_evidence: string;
+  models: string[];
+  result: {
+    output: { decision: string | null; evidence: string | null };
+    assertions: { name: string; passed: boolean }[];
+    passed: boolean;
+  } | null;
+  error: string;
+  brief: string;
+}
+
+export interface PatternEvalDraft {
+  project: string;
+  eval: string;
+  pattern: string;
+  provider: SessionSource;
+}
+
 export interface KickoffEval {
   id: string;
   name: string;
   task: string;
   expected_decision: string;
   runs: number;
+  pattern_runs: PatternEvalRun[];
   last_result: {
     passed: boolean;
     expected: string;
@@ -185,6 +212,7 @@ export interface DashboardState {
   patterns: Pattern[];
   runner: { providers: SessionSource[]; workspaces: string[]; checks: { id: string; workspace: string }[] };
   outbox: OutboxRun[];
+  runner_running: boolean;
   savedProject?: string;
   progressNotice?: string;
 }

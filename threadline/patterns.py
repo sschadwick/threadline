@@ -59,10 +59,26 @@ def checkpoint_fields(project):
     return {field: project[field] for field in ("checkpoint", "summary", "next", "evidence", "status")}
 
 
-def preview_kickoff(project, sessions, data, runner_options):
-    pattern = next((item for item in PATTERNS if item["id"] == data.get("pattern")), None)
+def selected_pattern(identity):
+    pattern = next((item for item in PATTERNS if item["id"] == identity), None)
     if pattern is None:
         raise ValueError("Choose a kickoff pattern.")
+    return pattern
+
+
+def render_pattern(pattern, workspace, criteria):
+    roles = "\n".join(f"- {role}" for role in pattern["roles"])
+    steps = "\n".join(f"{number}. {step}" for number, step in enumerate(pattern["steps"], 1))
+    return (
+        f"\n\nPattern: {pattern['title']} (revision {pattern['revision']})"
+        + (f"\nWorkspace: {workspace}" if workspace else "")
+        + f"\n\nAcceptance criteria:\n{criteria}\n\nRoles:\n{roles}\n\nWorkflow:\n{steps}"
+          f"\n\nStop when: {pattern['stop']}"
+    )
+
+
+def preview_kickoff(project, sessions, data, runner_options):
+    pattern = selected_pattern(data.get("pattern"))
     workspace = data.get("workspace", "")
     known_workspaces = {row["workspace"] for row in sessions} | set(project["roots"])
     if not isinstance(workspace, str) or (workspace and workspace not in known_workspaces
@@ -71,15 +87,7 @@ def preview_kickoff(project, sessions, data, runner_options):
     task = required_text(data, "task", 1000)
     criteria = required_text(data, "criteria", 1600)
     decisions = project.get("decisions", [])
-    brief = render_kickoff(project, sessions, decisions, task)
-    roles = "\n".join(f"- {role}" for role in pattern["roles"])
-    steps = "\n".join(f"{number}. {step}" for number, step in enumerate(pattern["steps"], 1))
-    brief += (
-        f"\n\nPattern: {pattern['title']} (revision {pattern['revision']})"
-        + (f"\nWorkspace: {workspace}" if workspace else "")
-        + f"\n\nAcceptance criteria:\n{criteria}\n\nRoles:\n{roles}\n\nWorkflow:\n{steps}"
-          f"\n\nStop when: {pattern['stop']}"
-    )
+    brief = render_kickoff(project, sessions, decisions, task) + render_pattern(pattern, workspace, criteria)
     provider = data.get("provider", "")
     if not isinstance(provider, str) or (provider and provider not in runner_options["providers"]):
         raise ValueError("Choose a configured runner or copy the kickoff.")
@@ -105,3 +113,25 @@ def preview_kickoff(project, sessions, data, runner_options):
     }
     digest = hashlib.sha256(json.dumps(preview, sort_keys=True).encode()).hexdigest()
     return {**preview, "digest": digest}
+
+
+def preview_eval(project_id, case, data, runner_options):
+    pattern = selected_pattern(data.get("pattern"))
+    provider = data.get("provider")
+    if not isinstance(provider, str) or provider not in runner_options["providers"]:
+        raise ValueError("Choose an enabled eval runner.")
+    expected = next(item for item in case["decisions"] if item["id"] == case["expected_decision"])
+    brief = render_kickoff(case["project"], case["sessions"], case["decisions"], case["task"])
+    brief += render_pattern(pattern, "", "Identify the accepted decision that applies to the task and copy its exact source.")
+    brief += (
+        "\n\nUse only the frozen brief above. This eval runs in one read-only session. "
+        "Return the decision revision ID and its exact source as evidence. "
+        "Use null for either value when the brief does not establish it."
+    )
+    preview = {
+        "project": project_id, "pattern": pattern["id"], "pattern_revision": pattern["revision"],
+        "pattern_title": pattern["title"], "provider": provider, "workspace": "",
+        "task": case["task"], "brief": brief, "checkpoint": checkpoint_fields(case["project"]),
+        "eval": {"case": case["id"], "expected_decision": expected["id"], "expected_evidence": expected["source"]},
+    }
+    return {**preview, "digest": hashlib.sha256(json.dumps(preview, sort_keys=True).encode()).hexdigest()}

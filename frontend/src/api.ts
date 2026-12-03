@@ -1,6 +1,6 @@
 import type {
   DashboardState, DecisionDraft, EvalDraft, KickoffDraft, KickoffPreview, ProjectDraft, ProjectDraftRequest, ProjectFields,
-  ProjectStateChange, Proposal, ReviewAction, RoadmapLocation, SessionEvidence, SessionSource,
+  PatternEvalDraft, ProjectStateChange, Proposal, ReviewAction, RoadmapLocation, SessionEvidence, SessionSource,
 } from "./model";
 
 async function request<T = DashboardState>(path: string, body?: object, signal?: AbortSignal): Promise<T> {
@@ -29,8 +29,8 @@ export const api = {
   saveDecision: (id: string, draft: DecisionDraft) => request("/api/decision", { id, ...draft }),
   saveEval: (id: string, draft: EvalDraft) => request("/api/eval", { id, ...draft }),
   replay: (id: string, evalId: string) => request("/api/replay", { id, case: evalId }),
-  previewKickoff: (draft: KickoffDraft) => request<KickoffPreview>("/api/kickoff", draft),
-  launch: (draft: KickoffDraft, preview: KickoffPreview) => request("/api/launch", {
+  previewKickoff: (draft: KickoffDraft | PatternEvalDraft) => request<KickoffPreview>("/api/kickoff", draft),
+  launch: (draft: KickoffDraft | PatternEvalDraft, preview: KickoffPreview) => request("/api/launch", {
     ...draft, digest: preview.digest, request_id: preview.request_id,
   }),
   previewAudit: (project: string, location: RoadmapLocation) =>

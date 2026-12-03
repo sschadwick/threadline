@@ -25,7 +25,7 @@ export function KickoffForm({ data, pattern, initialProject, onApply, onCopy, on
   const workspaces = draft.provider ? data.runner.workspaces
     : [...new Set([...(project?.workspaces ?? []), ...data.runner.workspaces])];
   const ready = preview?.draft.pattern === pattern ? preview : undefined;
-  const running = data.outbox.some((run) => run.status === "running");
+  const running = data.runner_running;
 
   function change(fields: Partial<typeof draft>) {
     setDraft((previous) => ({ ...previous, ...fields }));
@@ -101,7 +101,7 @@ export function KickoffForm({ data, pattern, initialProject, onApply, onCopy, on
           {ready.draft.provider && <button className="button primary" type="button" disabled={Boolean(pending) || running}
             onClick={() => void launch()}>{pending === "launch" ? "Starting…" : "Start session"}</button>}
         </div>
-        {ready.draft.provider && running && <p className="muted">A session is already running. Check the Outbox for its result.</p>}
+        {ready.draft.provider && running && <p className="muted">A runner session is already in progress.</p>}
       </div>}
       {error && <p className="form-error" role="alert">{error}</p>}
     </> : <p className="muted">Create a project to prepare its kickoff.</p>}

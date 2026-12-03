@@ -142,10 +142,26 @@ def replay(case):
     }
 
 
-def eval_summary(case):
+def grade_eval(evaluation, output):
+    assertions = [
+        {"name": "Decision revision matches", "passed": output["decision"] == evaluation["expected_decision"]},
+        {"name": "Evidence matches the frozen source", "passed": output["evidence"] == evaluation["expected_evidence"]},
+    ]
+    return {"output": output, "assertions": assertions, "passed": all(row["passed"] for row in assertions)}
+
+
+def eval_summary(case, pattern_runs):
     return {
         "id": case["id"], "name": case["name"], "task": case["task"],
         "expected_decision": case["expected_decision"],
         "runs": len(case["results"]),
         "last_result": case["results"][-1] if case["results"] else None,
+        "pattern_runs": [
+            {
+                **{key: run[key] for key in ("id", "pattern_title", "pattern_revision", "provider", "status", "started",
+                                             "finished", "result", "error", "brief")},
+                "expected_evidence": run["eval"]["expected_evidence"], "models": run.get("models", []),
+            }
+            for run in pattern_runs
+        ],
     }

@@ -13,7 +13,7 @@ from pathlib import Path
 from threading import Event
 from uuid import UUID
 
-from .kickoff import required_text
+from .kickoff import grade_eval, required_text
 
 
 TIMEOUT_SECONDS = 300
@@ -47,8 +47,16 @@ AUDIT_SCHEMA = object_schema({
 })
 
 
+EVAL_FIELDS = {"decision": 128, "evidence": 2048}
+EVAL_SCHEMA = object_schema({
+    field: {"anyOf": [{"type": "string", "maxLength": limit}, {"type": "null"}]}
+    for field, limit in EVAL_FIELDS.items()
+})
+
+
 class RunError(RuntimeError):
     usage = None
+    models = ()
     output = b""
     exit_code = None
 
@@ -93,6 +101,19 @@ def reported_usage(provider, output):
     return {"input_tokens": values[0] + sum(values[2:]), "output_tokens": values[1]}
 
 
+def reported_models(provider, output):
+    if provider != "claude":
+        return []
+    try:
+        event = json.loads(output)
+    except (ValueError, UnicodeError):
+        return []
+    usage = event.get("modelUsage") if isinstance(event, dict) and event.get("type") == "result" else None
+    if not isinstance(usage, dict):
+        return []
+    return sorted(name for name, totals in usage.items() if name and len(name) <= 128 and isinstance(totals, dict))
+
+
 class Runner:
     def __init__(self, providers=(), workspaces=()):
         self.stop = Event()
@@ -115,6 +136,8 @@ class Runner:
         return {"providers": list(self.commands), "workspaces": sorted(set(self.workspaces))}
 
     def run(self, run):
+        if "eval" in run:
+            return self.run_session(run, None)
         workspace = Path(run["workspace"])
         if str(workspace.resolve(strict=True)) != str(workspace) or str(workspace) not in self.workspaces:
             raise RunError("The approved workspace changed before launch.")
@@ -127,15 +150,27 @@ class Runner:
     def run_session(self, run, workspace):
         provider = run["provider"]
         audit = run.get("audit")
-        schema = AUDIT_SCHEMA if audit else RESULT_SCHEMA
+        evaluation = run.get("eval")
+        schema = EVAL_SCHEMA if evaluation else AUDIT_SCHEMA if audit else RESULT_SCHEMA
+        options = {"eval_only": True} if evaluation else {"session_id": run["id"]}
         try:
-            output = self.execute(provider, workspace, run["brief"], schema, session_id=run["id"])
+            output = self.execute(provider, workspace, run["brief"], schema, **options)
         except RunError as error:
             error.usage = reported_usage(provider, error.output)
+            if evaluation:
+                error.models = reported_models(provider, error.output)
             raise
         usage = reported_usage(provider, output)
+        models = reported_models(provider, output) if evaluation else []
         try:
-            if audit:
+            if evaluation:
+                session_id, result = parse_response(provider, output)
+                if set(result) != set(EVAL_FIELDS):
+                    raise ValueError("Invalid eval output")
+                clean = {field: required_text(result, field, limit) if result[field] is not None else None
+                         for field, limit in EVAL_FIELDS.items()}
+                result = {**grade_eval(evaluation, clean), "models": models}
+            elif audit:
                 session_id, result = parse_response(provider, output)
                 if (set(result) != set(AUDIT_SCHEMA["properties"]) or result.get("commit") != audit["commit"]
                         or result.get("verdict") not in ("pass", "changes requested")):
@@ -144,10 +179,12 @@ class Runner:
             else:
                 session_id, result = parse_result(provider, output)
         except (RunError, ValueError, KeyError, TypeError) as cause:
-            message = "The auditor did not return a valid result for the candidate commit." if audit else (
+            message = "The runner did not return a valid eval result." if evaluation else (
+                "The auditor did not return a valid result for the candidate commit." if audit else
                 str(cause) if isinstance(cause, RunError) else "The runner response did not match the Outbox result format.")
             error = RunError(message)
             error.usage = usage
+            error.models = models
             raise error from cause
         return session_id, {**result, "usage": usage}
 
@@ -157,7 +194,7 @@ class Runner:
         output = self.execute(provider, None, brief, schema, draft=True)
         return parse_response(provider, output)[1]
 
-    def execute(self, provider, workspace, brief, result_schema, *, draft=False, session_id=None):
+    def execute(self, provider, workspace, brief, result_schema, *, draft=False, session_id=None, eval_only=False):
         executable = str(Path(self.commands[provider]).resolve(strict=True))
         schema = json.dumps(result_schema)
         with tempfile.TemporaryDirectory(prefix="threadline-run-") as scratch:
@@ -182,6 +219,7 @@ class Runner:
                 ]
                 if draft:
                     arguments[0:0] = ["-c", 'forced_login_method="chatgpt"']
+                if draft or eval_only:
                     arguments.insert(arguments.index("--json"), "--ephemeral")
             else:
                 arguments = [
@@ -189,7 +227,7 @@ class Runner:
                     "--safe-mode", "--disable-slash-commands", "--tools", "Read,Glob,Grep",
                     "--permission-mode", "plan", "--max-turns", "8", "--json-schema", schema,
                 ]
-                if draft:
+                if draft or eval_only:
                     arguments[arguments.index("--tools") + 1] = ""
                     arguments[arguments.index("--max-turns") + 1] = "2"
                     arguments.append("--no-session-persistence")

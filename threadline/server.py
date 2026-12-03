@@ -7,6 +7,7 @@ import signal
 import tempfile
 import threading
 import time
+from collections import defaultdict
 from contextlib import ExitStack
 from copy import deepcopy
 from datetime import date, datetime
@@ -24,7 +25,7 @@ from .discovery import suggest_projects
 from .handoff import PATTERN, audit_brief, audit_context, audit_status, binding, candidate_check, digest, save_candidate
 from .history import load_history, organize
 from .kickoff import eval_summary, new_decision, new_eval, render_kickoff, replay, revisit_state, update_revisit
-from .patterns import PATTERNS, checkpoint_fields, preview_kickoff
+from .patterns import PATTERNS, checkpoint_fields, preview_eval, preview_kickoff
 from .project_draft import prepare_draft, validate_draft
 from .roadmap import (PROGRESS_SCHEMA, change_roadmap, continuation, next_action, progress_prompt,
                       roadmap_view, target_for, validate_progress)
@@ -142,6 +143,10 @@ class Tracker:
         by_project, _ = organize(rows, self.projects, self.overrides)
         suggestions = [{**group, "dismissed": group["id"] in self.dismissed_suggestions}
                        for group in suggest_projects(rows, self.projects, self.overrides)]
+        pattern_runs = defaultdict(list)
+        for run in reversed(self.runs):
+            if "eval" in run:
+                pattern_runs[(run["project"], run["eval"]["case"])].append(run)
         projects = []
         for project in self.projects:
             linked = by_project[project["id"]]
@@ -200,7 +205,8 @@ class Tracker:
                              "decisions": decisions,
                              "session_review": {**review, "stale": review["fingerprint"] != fingerprint(project, [row["key"] for row in linked])}
                              if review and not review.get("applied") else None,
-                             "evals": [eval_summary(case) for case in project.get("evals", [])],
+                             "evals": [eval_summary(case, pattern_runs[(project["id"], case["id"])])
+                                       for case in project.get("evals", [])],
                              "roadmap": roadmap, "roadmap_attention": attention, "next_action": action,
                              "kickoff": kickoff})
         projects.sort(key=lambda p: p["updated"], reverse=True)
@@ -209,9 +215,10 @@ class Tracker:
                 "demo": self.demo, "patterns": PATTERNS,
                 "runner": {**self.runner.options(), "checks": self.checker.options()},
                 "drafting": self.draft_lock.locked(),
+                "runner_running": any(run["status"] == "running" for run in self.runs),
                 "outbox": [{**{key: run[key] for key in RUN_FIELDS}, "acknowledged": run.get("acknowledged", False),
                             "audit": run.get("audit"), "usage": run.get("usage")}
-                           for run in reversed(self.runs)]}
+                           for run in reversed(self.runs) if "eval" not in run]}
 
     def save(self, projects, overrides, runs=None, *, dismissed_suggestions=None, session_reviews=None):
         runs = self.runs if runs is None else runs
@@ -233,6 +240,12 @@ class Tracker:
         self.session_reviews = session_reviews
 
     def preview(self, data):
+        if "eval" in data:
+            project = self.roadmap_project(data)
+            case = next((case for case in project.get("evals", []) if case["id"] == data["eval"]), None)
+            if case is None or self.demo:
+                raise ValueError("Choose a saved eval on an active project.")
+            return preview_eval(project["id"], case, data, self.runner.options())
         if data.get("audit") is True:
             return self.preview_audit(data)
         project = next((p for p in self.projects if p["id"] == data.get("project")), None)
@@ -494,24 +507,33 @@ class Tracker:
         try:
             session_id, result = self.runner.run(run)
             usage = result.get("usage")
-            result = {key: value for key, value in result.items() if key != "usage"}
-            if "audit" in run:
+            models = result.get("models", [])
+            result = {key: value for key, value in result.items() if key not in ("usage", "models")}
+            if "eval" in run:
+                review = {}
+            elif "audit" in run:
                 review = {"audit": "pending"} if result["verdict"] == "pass" else {}
             else:
                 review = {key: "pending" for key in ("checkpoint", "decision") if result[key]}
             completed = {**run, "status": "completed", "session_id": session_id, "result": result,
                          "review": review, "usage": usage}
+            if "eval" in run:
+                completed["models"] = models
         except RunError as error:
             completed = {**run, "status": "failed", "error": str(error), "usage": error.usage}
+            if "eval" in run:
+                completed["models"] = error.models
         except OSError:
             completed = {**run, "status": "failed", "error": "Could not run the configured CLI in that workspace."}
         except (ValueError, KeyError, TypeError):
-            completed = {**run, "status": "failed", "error": "The runner response did not match the Outbox result format."}
+            message = "The runner did not return a valid eval result." if "eval" in run else (
+                "The runner response did not match the Outbox result format.")
+            completed = {**run, "status": "failed", "error": message}
         completed["finished"] = int(time.time())
         with self.lock:
             runs = [completed if item["id"] == run["id"] else item for item in self.runs]
             overrides = self.overrides.copy()
-            if completed["session_id"]:
+            if completed["session_id"] and "eval" not in run:
                 overrides.setdefault(f"{run['provider']}:{completed['session_id']}", run["project"])
                 self.scanned = 0
             try:
