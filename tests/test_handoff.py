@@ -21,13 +21,14 @@ class AuditRunner(Runner):
         self.commit = commit
         self.attempts = []
         self.return_commit = commit
+        self.return_verdict = "pass"
 
     def execute(self, provider, workspace, brief, schema, **options):
         self.attempts.append({"candidate": (workspace / "example.py").read_text(), "git": (workspace / ".git").exists(),
                               "brief": brief, "provider": provider})
         return json.dumps({"type": "result", "session_id": AUDITOR, "usage": {
             "input_tokens": 100, "output_tokens": 20, "cache_read_input_tokens": 5,
-        }, "structured_output": {"commit": self.return_commit, "summary": "Reviewed example.py.", "verdict": "pass"}}).encode()
+        }, "structured_output": {"commit": self.return_commit, "summary": "Reviewed example.py.", "verdict": self.return_verdict}}).encode()
 
 
 class HandoffTest(unittest.TestCase):
@@ -115,6 +116,72 @@ class HandoffTest(unittest.TestCase):
         self.tracker.review({"run": request["request_id"], "proposal": "audit", "action": "accept"})
         self.tracker = self.restore()
         self.assertEqual(self.work_item()["audit"]["status"], "accepted")
+
+    def test_completion_requires_acceptance_of_the_current_audit(self):
+        self.candidate()
+        item = self.tracker.projects[0]["roadmap"][0]["items"][0]
+        item["review"] = {"id": "progress-review", "revision": item["revision"], "citations": []}
+        self.tracker.save(self.tracker.projects, self.tracker.overrides)
+        self.tracker = self.restore()
+
+        def complete(action="progress", **values):
+            self.roadmap(action, **self.location, revision=self.work_item()["revision"], status="done", **values)
+
+        def rejected(action="progress", **values):
+            before = self.tracker.path.read_bytes()
+            with self.assertRaisesRegex(ValueError, "Accept the current candidate audit"):
+                complete(action, **values)
+            self.assertEqual(self.tracker.path.read_bytes(), before)
+            self.assertEqual(self.work_item()["status"], "in progress")
+
+        rejected("save", title="Review the change", outcome="Supporting old inputs")
+        rejected(summary="Manually recorded done")
+        rejected("accept", summary="Session reported completion", review="progress-review")
+
+        self.runner.return_commit = "a" * 40
+        self.launch(self.tracker.preview(self.draft))
+        self.assertEqual(self.work_item()["audit"]["status"], "failed")
+        rejected(summary="The runner failed")
+
+        self.runner.return_commit = self.commit
+        self.runner.return_verdict = "changes requested"
+        self.launch(self.tracker.preview(self.draft))
+        self.assertEqual(self.work_item()["audit"]["status"], "changes requested")
+        rejected(summary="The auditor requested changes")
+
+        self.candidate(checks="Updated evidence")
+        self.runner.return_verdict = "pass"
+        request = self.launch(self.tracker.preview(self.draft))
+        self.assertEqual(self.work_item()["audit"]["status"], "awaiting acceptance")
+        rejected(summary="The auditor passed")
+        self.tracker.review({"run": request["request_id"], "proposal": "audit", "action": "accept"})
+        rejected("save", title="Review a different change", outcome="Supporting old inputs")
+
+        self.candidate(checks="Different evidence after acceptance")
+        rejected(summary="The previous acceptance is stale")
+        request = self.launch(self.tracker.preview(self.draft))
+        self.tracker.review({"run": request["request_id"], "proposal": "audit", "action": "accept"})
+        self.tracker = self.restore()
+        complete(summary="Accepted current candidate")
+        milestone = self.snapshot()["roadmap"][0]
+        self.roadmap("progress", milestone=self.milestone, revision=milestone["revision"],
+                     summary="Criteria met", session=self.row["key"], completion=True)
+        milestone = self.snapshot()["roadmap"][0]
+        self.assertTrue(milestone["ready"])
+        self.roadmap("complete", milestone=self.milestone, revision=milestone["revision"])
+        self.assertEqual(self.snapshot()["roadmap"][0]["status"], "complete")
+
+    def test_preexisting_done_item_with_unaccepted_audit_remains_done(self):
+        self.candidate()
+        item = self.tracker.projects[0]["roadmap"][0]["items"][0]
+        item["status"] = "done"
+        self.tracker.save(self.tracker.projects, self.tracker.overrides)
+        self.tracker = self.restore()
+
+        self.roadmap("save", **self.location, revision=self.work_item()["revision"], status="done",
+                     title="Review the change", outcome="Supporting old inputs")
+        self.assertEqual(self.work_item()["status"], "done")
+        self.assertEqual(self.work_item()["audit"]["status"], "ready")
 
     def test_changed_handoff_invalidates_preview_and_acceptance(self):
         self.candidate()

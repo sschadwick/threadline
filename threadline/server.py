@@ -361,8 +361,10 @@ class Tracker:
         return self.snapshot()
 
     def update_roadmap(self, data):
-        project = deepcopy(self.roadmap_project(data))
-        if data.get("action") == "audit candidate":
+        previous = self.roadmap_project(data)
+        project = deepcopy(previous)
+        action = data.get("action")
+        if action == "audit candidate":
             milestone, item, linked = self.audit_target(project, data)
             if item["revision"] != data.get("revision"):
                 raise ValueError("The work item changed. Refresh it before saving.")
@@ -372,7 +374,18 @@ class Tracker:
                 milestone["revision"] = uuid4().hex
             return self.save_roadmap(project)
         linked, _ = organize([row.copy() for row in self.rows], self.projects, self.overrides)
-        change_roadmap(project.setdefault("roadmap", []), data, {row["key"] for row in linked[project["id"]]})
+        linked_keys = {row["key"] for row in linked[project["id"]]}
+        roadmap = project.setdefault("roadmap", [])
+        change_roadmap(roadmap, data, linked_keys)
+        if action in ("save", "progress", "accept") and data.get("status") == "done" and data.get("item") is not None:
+            _, item = target_for(roadmap, data)
+            _, original = target_for(previous["roadmap"], data)
+            if original["status"] != "done" and "audit_candidate" in item:
+                current = next(row for row in self.snapshot()["projects"] if row["id"] == project["id"])
+                _, audited = target_for(current["roadmap"], data)
+                if (audited["audit"]["status"] != "accepted"
+                        or any(item[field] != original[field] for field in ("title", "outcome"))):
+                    raise ValueError("Accept the current candidate audit in the Outbox before marking this work item done.")
         return self.save_roadmap(project)
 
     def apply_session_review(self, path, data):

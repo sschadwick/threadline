@@ -126,6 +126,10 @@ function RoadmapCard({ milestone, target, context, children }: {
     </p>}
     {!item && target.completed_on && <p className="small muted">Completed {dateLabel(target.completed_on)}</p>}
     {target.updates.length > 0 && <p className="small"><strong>Latest checkpoint</strong> {target.updates.at(-1)?.summary}</p>}
+    {!closed && item && target.status !== "done" && target.audit && target.audit.status !== "accepted" &&
+      <p className="small">Accept the current candidate audit before marking this item done.{" "}
+        <a href={roadmapHref(project.id, milestone.id, target.id, "handoff")}>View audit handoff</a>
+      </p>}
     {item && <AuditHandoff project={project} item={target} location={location} sessions={sessions} runner={context.runner}
       closed={closed || target.status === "done"} onApply={onApply} />}
     <div className="workflow-actions">
