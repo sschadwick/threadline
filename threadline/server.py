@@ -18,9 +18,10 @@ from uuid import uuid4
 
 from . import __version__
 from .activity import read_activity
+from .candidate_checks import CandidateChecks
 from .demo import demo_content
 from .discovery import suggest_projects
-from .handoff import PATTERN, audit_brief, audit_context, audit_status, binding, digest, save_candidate
+from .handoff import PATTERN, audit_brief, audit_context, audit_status, binding, candidate_check, digest, save_candidate
 from .history import load_history, organize
 from .kickoff import eval_summary, new_decision, new_eval, render_kickoff, replay, revisit_state, update_revisit
 from .patterns import PATTERNS, checkpoint_fields, preview_kickoff
@@ -52,17 +53,20 @@ def project_labels(values):
 
 
 class Tracker:
-    def __init__(self, data, codex, claude, demo=False, runner=None, *, live_activity=False, codex_socket=None):
+    def __init__(self, data, codex, claude, demo=False, runner=None, *, live_activity=False, codex_socket=None,
+                 check_config=None):
         self.path = data
         self.codex = codex
         self.claude = claude
         self.cache = {}
         self.lock = threading.RLock()
         self.draft_lock = threading.Lock()
+        self.check_lock = threading.Lock()
         self.demo = demo
         self.live_activity = live_activity
         self.codex_socket = codex_socket
         self.runner = runner or Runner()
+        self.checker = CandidateChecks(self.runner, check_config)
         self.worker = None
         self.projects = []
         self.overrides = {}
@@ -157,10 +161,14 @@ class Tracker:
                 for item in milestone["items"]:
                     if "audit_candidate" not in item:
                         continue
-                    audit = audit_status(project, milestone, item, linked_keys, self.runs)
+                    check = candidate_check(item, self.checker)
+                    audit = audit_status(project, milestone, item, linked_keys, self.runs, check)
+                    item.pop("check_result", None)
+                    item["check"] = check
                     item["audit"] = audit
                     title = {"ready": "Audit candidate", "failed": "Retry audit", "interrupted": "Retry audit",
                              "needs update": "Update audit handoff", "changes requested": "Address audit findings",
+                             "check required": "Run the required candidate check",
                              "awaiting acceptance": "Accept audit"}.get(audit["status"])
                     if title and milestone["status"] == "active" and not item["blocked_by"] and item["status"] != "done":
                         attention.append({"kind": "handoff", "title": title, "milestone": milestone["id"],
@@ -198,7 +206,8 @@ class Tracker:
         projects.sort(key=lambda p: p["updated"], reverse=True)
         return {"projects": projects, "sessions": rows, "sources": self.sources,
                 "suggestions": suggestions, "scanned": self.scanned, "statuses": STATUSES,
-                "demo": self.demo, "patterns": PATTERNS, "runner": self.runner.options(),
+                "demo": self.demo, "patterns": PATTERNS,
+                "runner": {**self.runner.options(), "checks": self.checker.options()},
                 "drafting": self.draft_lock.locked(),
                 "outbox": [{**{key: run[key] for key in RUN_FIELDS}, "acknowledged": run.get("acknowledged", False),
                             "audit": run.get("audit"), "usage": run.get("usage")}
@@ -251,7 +260,10 @@ class Tracker:
         candidate = item.get("audit_candidate")
         if candidate is None:
             raise ValueError("Record a candidate first.")
-        context = audit_context(project, milestone, item, linked)
+        check = candidate_check(item, self.checker)
+        if check and check["status"] != "passed":
+            raise ValueError("Run the required candidate check successfully before starting the audit.")
+        context = audit_context(project, milestone, item, linked, check)
         if context is None:
             raise ValueError("The producer session or a selected decision changed. Update the handoff.")
         options = self.runner.options()
@@ -381,7 +393,7 @@ class Tracker:
             milestone, item, linked = self.audit_target(project, data)
             if item["revision"] != data.get("revision"):
                 raise ValueError("The work item changed. Refresh it before saving.")
-            candidate = save_candidate(data, project, linked)
+            candidate = save_candidate(data, project, linked, self.checker)
             if candidate != item.get("audit_candidate"):
                 item.update(audit_candidate=candidate, revision=uuid4().hex)
                 milestone["revision"] = uuid4().hex
@@ -400,6 +412,35 @@ class Tracker:
                         or any(item[field] != original[field] for field in ("title", "outcome"))):
                     raise ValueError("Accept the current candidate audit in the Outbox before marking this work item done.")
         return self.save_roadmap(project)
+
+    def run_candidate_check(self, data):
+        if self.demo or set(data) != {"project", "milestone", "item", "revision"}:
+            raise ValueError("Choose a saved candidate with a required check.")
+        if not self.check_lock.acquire(blocking=False):
+            raise ValueError("A candidate check is already running.")
+        try:
+            with self.lock:
+                project = self.roadmap_project(data)
+                _, item, linked = self.audit_target(project, data)
+                candidate = item.get("audit_candidate")
+                if item["revision"] != data["revision"]:
+                    raise ValueError("The work item changed. Refresh it before running the check.")
+                if candidate is None or candidate["producer"] not in linked:
+                    raise ValueError("Choose a candidate with a linked producer session.")
+                definition = self.checker.get(candidate["workspace"], candidate.get("required_check"))
+                if definition is None:
+                    raise ValueError("Choose a check enrolled for the producer workspace.")
+            result = self.checker.run(definition, candidate["commit"])
+            with self.lock:
+                project = deepcopy(self.roadmap_project(data))
+                milestone, item, linked = self.audit_target(project, data)
+                if item["revision"] != data["revision"] or candidate["producer"] not in linked:
+                    raise ValueError("The work item changed during the check. Run it again on the current candidate.")
+                item.update(check_result=result, revision=uuid4().hex)
+                milestone["revision"] = uuid4().hex
+                return self.save_roadmap(project)
+        finally:
+            self.check_lock.release()
 
     def apply_session_review(self, path, data):
         project = next((item for item in self.projects if item["id"] == data.get("project")), None)
@@ -516,7 +557,7 @@ class Tracker:
             raise ValueError("Choose a passing audit awaiting acceptance.")
         project = self.roadmap_project(run)
         milestone, item, linked = self.audit_target(project, run["audit"])
-        context = audit_context(project, milestone, item, linked)
+        context = audit_context(project, milestone, item, linked, candidate_check(item, self.checker))
         if context is None or binding(project, item, context) != run["audit"]["binding"]:
             raise ValueError("The handoff changed after launch. Review the current candidate instead.")
         reviewed = {**run, "review": {"audit": "accepted"}}
@@ -716,7 +757,8 @@ class Handler(BaseHTTPRequestHandler):
         if path not in ("/api/project", "/api/project-state", "/api/link", "/api/refresh", "/api/decision", "/api/eval", "/api/replay",
                         "/api/kickoff", "/api/launch", "/api/review", "/api/project-pin", "/api/run-acknowledge",
                         "/api/suggestion", "/api/project-draft", "/api/session-review", "/api/session-review-context",
-                        "/api/session-review-apply", "/api/session-review-dismiss", "/api/roadmap", "/api/roadmap-analyze"):
+                        "/api/session-review-apply", "/api/session-review-dismiss", "/api/roadmap", "/api/roadmap-analyze",
+                        "/api/candidate-check"):
             self.send_json(404, {"error": "Page not found."})
             return
         try:
@@ -735,6 +777,9 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if path == "/api/roadmap-analyze":
                 self.send_json(200, tracker.analyze_progress(data))
+                return
+            if path == "/api/candidate-check":
+                self.send_json(200, tracker.run_candidate_check(data))
                 return
             if path == "/api/session-review":
                 self.send_json(200, tracker.analyze_sessions(data))
@@ -784,6 +829,7 @@ def main():
                         help="Enable read-only launches with this installed CLI. Repeat for additional providers.")
     parser.add_argument("--runner-workspace", action="append", type=Path, default=[],
                         help="Permit launches from this directory. Repeat for additional workspaces.")
+    parser.add_argument("--runner-checks", type=Path, help="Enroll containerized candidate checks from a host JSON file.")
     args = parser.parse_args()
     if args.bind.is_unspecified or args.bind.is_multicast or args.bind == IPv4Address("255.255.255.255"):
         parser.error("--bind requires a single interface address.")
@@ -791,8 +837,8 @@ def main():
         parser.error("A non-loopback --bind requires at least one --allow-from address.")
     if not 0 <= args.port <= 65535:
         parser.error("--port must be between 0 and 65535.")
-    if args.demo and args.runner:
-        parser.error("Session launch requires a non-demo register.")
+    if args.demo and (args.runner or args.runner_checks):
+        parser.error("Session launch and candidate checks require a non-demo register.")
     if not all(WEB.joinpath(name).is_file() for name, _ in ASSETS.values()):
         parser.exit(1, "Build the frontend first with npm --prefix frontend run build.\n")
     with ExitStack() as stack:
@@ -804,7 +850,8 @@ def main():
             server = stack.enter_context(ThreadingHTTPServer((str(args.bind), args.port), Handler))
             server.tracker = Tracker(data, args.codex_dir.expanduser().resolve(), args.claude_dir.expanduser().resolve(),
                                      args.demo, runner, live_activity=True,
-                                     codex_socket=args.codex_socket.expanduser() if args.codex_socket else None)
+                                     codex_socket=args.codex_socket.expanduser() if args.codex_socket else None,
+                                     check_config=args.runner_checks)
         except (OSError, ValueError) as error:
             parser.exit(1, f"Threadline: {error}\n")
         server.daemon_threads = False

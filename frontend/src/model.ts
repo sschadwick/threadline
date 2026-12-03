@@ -183,7 +183,7 @@ export interface DashboardState {
   scanned: number;
   demo: boolean;
   patterns: Pattern[];
-  runner: { providers: SessionSource[]; workspaces: string[] };
+  runner: { providers: SessionSource[]; workspaces: string[]; checks: { id: string; workspace: string }[] };
   outbox: OutboxRun[];
   savedProject?: string;
   progressNotice?: string;
@@ -300,8 +300,9 @@ export interface WorkItem extends RoadmapRecord {
   blocker: string;
   depends_on: string | null;
   audit_candidate?: AuditCandidate;
+  check?: CandidateCheck | null;
   audit?: {
-    status: "ready" | "running" | "failed" | "interrupted" | "needs update" | "awaiting acceptance" | "changes requested" | "accepted";
+    status: "ready" | "running" | "failed" | "interrupted" | "needs update" | "awaiting acceptance" | "changes requested" | "accepted" | "check required";
     run: string | null;
     attempts: number;
     measured_attempts: number;
@@ -316,6 +317,21 @@ export interface AuditCandidate {
   auditor: SessionSource;
   checks: string;
   decisions: string[];
+  required_check?: string | null;
+}
+
+export interface CandidateCheck {
+  id: string;
+  status: "missing" | "stale" | "unavailable" | "passed" | "failed";
+  result: {
+    check: string;
+    revision: string;
+    commit: string;
+    exit_code: number | null;
+    output: string;
+    error: string;
+    finished_at: string;
+  } | null;
 }
 
 export interface Milestone extends RoadmapRecord {

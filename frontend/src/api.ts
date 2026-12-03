@@ -37,6 +37,8 @@ export const api = {
     request<KickoffPreview>("/api/kickoff", { project, ...location, audit: true }),
   startAudit: (project: string, location: RoadmapLocation, preview: KickoffPreview) =>
     request("/api/launch", { project, ...location, audit: true, digest: preview.digest, request_id: preview.request_id }),
+  runCandidateCheck: (project: string, location: RoadmapLocation) =>
+    request("/api/candidate-check", { project, ...location }),
   acceptAudit: (run: string) => request("/api/review", { run, proposal: "audit", action: "accept" }),
   review: (run: string, proposal: Proposal, action: ReviewAction) => request("/api/review", { run, proposal, action }),
   acknowledge: (run: string) => request("/api/run-acknowledge", { run }),
